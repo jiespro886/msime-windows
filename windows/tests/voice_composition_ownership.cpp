@@ -116,6 +116,11 @@ class CMetasequoiaIME
     int _gaDisplayAttributeInput = 0;
     int cancels = 0;
     int commits = 0;
+    std::wstring observed;
+    void _SentenceCommitted(TfEditCookie, TestContext *, const std::wstring &text)
+    {
+        observed = text;
+    }
     HRESULT _AddComposingAndChar(TfEditCookie, TestContext *, CStringRange *, bool = false);
     HRESULT _AddCharAndFinalize(TfEditCookie, TestContext *, CStringRange *, bool = false);
     HRESULT _InsertTextToComposition(TfEditCookie, TestContext *, CStringRange *);
@@ -199,7 +204,7 @@ int main()
             check(service._HandleCommitVoiceComposition(0, &context, text) == S_OK && service.commits == 0 &&
                       context.range.text == L"keyboard" && service.engine.purges == purges &&
                       GlobalIme::word_for_creating_word == L"keyboard word" &&
-                      GlobalIme::pending_create_word_preedit == L"keyboard pending",
+                      GlobalIme::pending_create_word_preedit == L"keyboard pending" && service.observed.empty(),
                   "late voice commit preserves keyboard text and pending word state");
         }
     }
@@ -214,10 +219,11 @@ int main()
     check(service.cancels == 1 && context.range.text.empty() && !service._voiceCompositionActive,
           "voice cancellation still removes its own preview");
     service._HandleCancelVoiceComposition(0, &context);
-    check(service.cancels == 1, "duplicate cancellation is harmless");
+    check(service.cancels == 1 && service.observed.empty(), "cancelled previews are never observed");
     service._HandleUpdateVoiceComposition(0, &context, L"new voice");
     service._HandleCommitVoiceComposition(0, &context, L"final voice");
-    check(service.commits == 1 && !service._voiceCompositionActive && context.range.text == L"final voice",
+    check(service.commits == 1 && !service._voiceCompositionActive && context.range.text == L"final voice" &&
+              service.observed == L"final voice",
           "a live voice composition still commits normally");
     return failures ? 1 : 0;
 }
