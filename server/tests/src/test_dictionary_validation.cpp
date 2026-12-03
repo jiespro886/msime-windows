@@ -732,10 +732,31 @@ TEST_CASE(QuickWubiWordUsesDerivedCodeAndDoesNotDuplicate)
 {
     ScopedWubiDataDir data;
     const ScopedDataDir scoped(data.path());
-    REQUIRE_EQ(SettingsDictionary::AddQuickWubiWord("环境"), std::string("已加入：环境 (ggfu)"));
-    REQUIRE_EQ(SettingsDictionary::AddQuickWubiWord("环境"), std::string("已存在：环境 (ggfu)"));
-    REQUIRE_EQ(SettingsDictionary::AddQuickWubiWord("环境\n环境"), std::string("仅支持汉字词组"));
-    REQUIRE_EQ(SettingsDictionary::AddQuickWubiWord("观园"), std::string("词内有字缺少五笔编码"));
+    sqlite3 *db = nullptr;
+    REQUIRE_EQ(sqlite3_open(test::Utf8(data.path() / L"msime.db").c_str(), &db), SQLITE_OK);
+    REQUIRE_EQ(sqlite3_exec(db, "INSERT INTO wubi86(key,value,weight) VALUES('ggfu','重码词',20)", nullptr,
+                            nullptr, nullptr), SQLITE_OK);
+    sqlite3_close(db);
+    SettingsDictionary::QuickWubiPreview preview;
+    std::string error;
+    for (int i = 0; i < 2; ++i)
+    {
+        REQUIRE(SettingsDictionary::PreviewQuickWubiWord("环境", preview, error));
+        REQUIRE_EQ(preview.word, std::string("环境"));
+        REQUIRE_EQ(preview.code, std::string("ggfu"));
+        REQUIRE(!preview.exists);
+        REQUIRE_EQ(preview.collisions.size(), static_cast<size_t>(1));
+        REQUIRE_EQ(preview.collisions.front(), std::string("重码词"));
+    }
+    REQUIRE_EQ(SettingsDictionary::AddQuickWubiWord(preview), std::string("已加入：环境 (ggfu)"));
+    REQUIRE(SettingsDictionary::PreviewQuickWubiWord("环境", preview, error));
+    REQUIRE(preview.exists);
+    REQUIRE_EQ(preview.collisions.size(), static_cast<size_t>(1));
+    REQUIRE_EQ(SettingsDictionary::AddQuickWubiWord(preview), std::string("已存在：环境 (ggfu)"));
+    REQUIRE(!SettingsDictionary::PreviewQuickWubiWord("环境\n环境", preview, error));
+    REQUIRE_EQ(error, std::string("仅支持汉字词组"));
+    REQUIRE(!SettingsDictionary::PreviewQuickWubiWord("观园", preview, error));
+    REQUIRE_EQ(error, std::string("词内有字缺少五笔编码"));
 }
 
 TEST_CASE(WubiLearningRequiresExactExecutableConsent)
