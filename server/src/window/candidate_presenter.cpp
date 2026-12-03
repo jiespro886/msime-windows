@@ -1,4 +1,6 @@
 #include "window/candidate_presenter.h"
+#include "engine/contracts/wubi_quick_word_win.h"
+#include <filesystem>
 
 #include "config/ime_config.h"
 #include "defines/defines.h"
@@ -592,6 +594,22 @@ void CandidatePresenter::ShowItemContextMenu(size_t pageIndex, POINT clientPoint
     });
     stack->AddChild(pin);
     stack->AddChild(impl_->fixPositionItem);
+    if (GetQuickWubiEnabled() && word.size() <= WubiQuickWord::MaxUnits &&
+        WubiQuickWord::Valid(word.data(), static_cast<unsigned>(word.size())))
+    {
+        auto add = makeItem(L"加入五笔词库", false, [this, word]() {
+            const auto target = word;
+            CloseContextMenu(true);
+            std::wstring path(32768, L'\0');
+            const auto n = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+            if (!n || n >= path.size()) return;
+            path.resize(n);
+            if (!WubiQuickWord::Launch((std::filesystem::path(path).parent_path() / L"MetasequoiaImeSettings.exe").wstring(), target))
+                MessageBeep(MB_ICONWARNING);
+        });
+        add->SetOnHover([this](bool hovered) { if (hovered) CloseFixSubmenu(); });
+        stack->AddChild(add);
+    }
     if (showDelete)
     {
         auto del = makeItem(L"删除", false, [this, oneBased]() {

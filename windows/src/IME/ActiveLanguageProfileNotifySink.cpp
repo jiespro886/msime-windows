@@ -45,6 +45,7 @@ STDAPI CMetasequoiaIME::OnActivated(_In_ REFCLSID clsid, _In_ REFGUID guidProfil
         // event again during teardown, but may run after the Main pipe has
         // already become unavailable.
         FlushNamedpipeImeDeactivation();
+        _ResetHabits();
     }
 
     if (nullptr == _pCompositionProcessorEngine)

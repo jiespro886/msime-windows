@@ -1856,6 +1856,34 @@ json::object HandleQuickPhrase(const json::object &request)
 }
 } // namespace
 
+std::string AddQuickWubiWord(const std::string &word)
+{
+    if (word.size() > 128 || !IsPureHanPhrase(word, IsWubiComposableHan))
+        return "仅支持汉字词组";
+    std::string error;
+    Db db = OpenDatabase("msime.db", error);
+    Validation::WubiCharCodes codes;
+    if (!db || !LoadWubiCharCodes(db.get(), codes, error)) return "读取五笔词库失败";
+    const auto code = Validation::ComposeWubiPhraseCode(word, codes);
+    if (code.empty()) return "词内有字缺少五笔编码";
+    const auto label = word + " (" + code + ")";
+    if (sqlite3_exec(db.get(), "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) != SQLITE_OK)
+        return "词库正忙，请重试";
+    auto stmt = Prepare(db.get(), "INSERT INTO wubi86(key,value,weight) SELECT ?1,?2,?3 "
+                        "WHERE NOT EXISTS (SELECT 1 FROM wubi86 WHERE key=?1 AND value=?2)", error);
+    constexpr int weight = Validation::kDefaultWubiImportWeight;
+    if (!stmt || !BindText(stmt.get(), 1, code) || !BindText(stmt.get(), 2, word) ||
+        sqlite3_bind_int(stmt.get(), 3, weight) != SQLITE_OK || sqlite3_step(stmt.get()) != SQLITE_DONE)
+        return "写入五笔词库失败";
+    const bool added = sqlite3_changes(db.get()) != 0;
+    if (added && !user_dictionary::record_user_insert(user_dictionary::default_user_db_path(),
+            user_dictionary::DictionaryKind::Wubi, code, word, weight))
+        return "保存用户造词记录失败";
+    if (sqlite3_exec(db.get(), "COMMIT", nullptr, nullptr, nullptr) != SQLITE_OK) return "提交五笔词条失败";
+    if (added) NotifyImeServerClearDictCache();
+    return (added ? "已加入：" : "已存在：") + label;
+}
+
 json::object HandleRequest(const json::object &request)
 {
     const std::string dictionary = StringValue(request, "dictionary");

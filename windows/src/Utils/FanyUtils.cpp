@@ -8,6 +8,7 @@
 #include "Define.h"
 #include "Globals.h"
 #include "FanyUtils.h"
+#include "../../../engine/contracts/wubi_app_policy.h"
 #include "Ipc.h"
 #include "VimMode.h"
 #include <utf8cpp/utf8.h>
@@ -406,6 +407,9 @@ SwitchLanguageHotkeys ParseSwitchLanguageHotkeys(const std::filesystem::path &co
 
     bool inKeybindings = false;
     bool inDrDict = false;
+    bool inInput = false, wubi = false, chinese = true, localHabits = false;
+    bool appAllowed = false;
+    bool quickEnabled = false;
     bool drDictEnabled = false;
     bool drDictCandidate = false;
     bool sawShift = false;
@@ -428,6 +432,27 @@ SwitchLanguageHotkeys ParseSwitchLanguageHotkeys(const std::filesystem::path &co
         {
             inKeybindings = (line == "[keybindings]");
             inDrDict = (line == "[dr_dict]");
+            inInput = (line == "[input]");
+            continue;
+        }
+        if (inInput)
+        {
+            auto pos = line.find('=');
+            if (pos == std::string::npos)
+                continue;
+            auto key = TrimAscii(line.substr(0, pos));
+            auto value = UnquoteTomlBasicString(TrimAscii(line.substr(pos + 1)));
+            if (key == "schema") wubi = value == "wubi";
+            if (key == "mode") chinese = value != "japanese";
+            if (key == "wubi_local_habits") localHabits = ParseTomlBool(value, false);
+            if (key == "quick_wubi_enabled") quickEnabled = ParseTomlBool(value, false);
+            if (key == "wubi_local_sentences") result.local_wubi_sentences = ParseTomlBool(value, false);
+            if (key == "wubi_learning_apps") appAllowed = WubiAppPolicy::Check(value, wstring_to_string(GetCurrentProcessName()));
+            if (key == "quick_wubi_key")
+            {
+                auto n = WubiAppPolicy::FunctionKey(value);
+                result.quick_wubi_vk = n ? VK_F1 + n - 1 : 0;
+            }
             continue;
         }
         if (inDrDict)
@@ -495,6 +520,9 @@ SwitchLanguageHotkeys ParseSwitchLanguageHotkeys(const std::filesystem::path &co
     }
     result.input_state = FanyImeInputStateShortcuts::Resolve(values);
     result.dr_dict_lookup_candidate = drDictEnabled && drDictCandidate;
+    result.local_wubi_habits = wubi && chinese && localHabits && appAllowed;
+    result.local_wubi_sentences = wubi && chinese && result.local_wubi_sentences && appAllowed;
+    if (!chinese || !wubi || !quickEnabled) result.quick_wubi_vk = 0;
     (void)sawCtrl;
     return result;
 }
@@ -575,6 +603,7 @@ SwitchLanguageHotkeys ReadConfiguredSwitchLanguageHotkeys()
     catch (...)
     {
         // Keep the last known hotkeys; a read failure must not take the key path down.
+        result.local_wubi_habits = result.local_wubi_sentences = false;
     }
     ReleaseSRWLockExclusive(&g_hotkeyConfigLock);
     return result;

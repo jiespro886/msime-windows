@@ -1,4 +1,5 @@
 #include "engine/contracts/webview/validator.h"
+#include "engine/contracts/wubi_habit_store_win.h"
 #include "config/ime_config.h"
 #include "engine/core/data_path.h"
 #include "global/globals.h"
@@ -15,6 +16,8 @@
 #include "settings/profile_icon.h"
 #include "settings/input_method_install.h"
 #include "settings/dictionary_manager.h"
+#include "engine/contracts/wubi_quick_word_win.h"
+#include "engine/contracts/wubi_sentence_store_win.h"
 #include "settings/native/native_settings_window.h"
 #include "settings/user_data_backup.h"
 #include "settings/sync_merge.h"
@@ -430,6 +433,12 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"wubi_schema", GetConfiguredWubiSchema()},
             {"wubi_mixed_pinyin", GetConfiguredWubiMixedPinyin()},
             {"wubi_show_full_code", GetConfiguredWubiShowFullCode()},
+            {"wubi_local_habits", GetConfiguredWubiLocalHabits()},
+            {"quick_wubi_enabled", GetQuickWubiEnabled()},
+            {"wubi_local_sentences", GetWubiSentences()},
+            {"wubi_model_approved", WubiModelApproved()},
+            {"wubi_learning_apps", GetWubiLearningApps()},
+            {"quick_wubi_key", GetQuickWubiKey()},
             {"escape_keeps_selected_word", GetConfiguredEscapeKeepsSelectedWord()},
             {"enter_learns_english_word", GetConfiguredEnterLearnsEnglishWord()},
             {"wubi_z_mode", GetConfiguredWubiZMode()},
@@ -835,6 +844,16 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredShuangpinSchema(json::value_to<std::string>(data.at("value")));
     if (path == "input.wubi_schema")
         return SetConfiguredWubiSchema(json::value_to<std::string>(data.at("value")));
+    if (path == "input.wubi_learning_apps")
+        return SetWubiLearningApps(json::value_to<std::string>(data.at("value")));
+    if (path == "input.quick_wubi_key")
+        return SetQuickWubiKey(json::value_to<std::string>(data.at("value")));
+    if (path == "input.wubi_local_habits")
+        return SetConfiguredWubiLocalHabits(json::value_to<bool>(data.at("value")));
+    if (path == "input.quick_wubi_enabled")
+        return SetQuickWubiEnabled(json::value_to<bool>(data.at("value")));
+    if (path == "input.wubi_local_sentences")
+        return SetWubiSentences(json::value_to<bool>(data.at("value")));
     if (path == "input.wubi_show_full_code")
         return SetConfiguredWubiShowFullCode(json::value_to<bool>(data.at("value")));
     if (path == "input.wubi_mixed_pinyin")
@@ -1524,6 +1543,51 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
             std::filesystem::create_directories(directory, ec);
             if (!ec)
                 ShellExecuteW(hwnd, L"open", directory.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
+        else if (type == "configureWubiSentenceModel")
+        {
+            const auto &ai = GetConfiguredAiAssistant();
+            const bool enabled = WubiModelApproved();
+            const auto identity = WubiModelIdentity();
+            if (!enabled && identity.empty())
+                MessageBoxW(hwnd, L"请先配置使用 HTTPS 的兼容模型接口。", L"短句分析", MB_OK);
+            else
+            {
+                auto msg = enabled ? std::wstring(L"撤销今后发送短句样本的授权？") :
+                    L"允许在空闲时把白名单应用近七天的前句发送到以下接口，用于归类相似表达？"
+                    L"不发送后句、应用名称或音频。服务商可能保留前句。\n\n" +
+                    string_to_wstring(ai.endpoint + "\n" + ai.model);
+                if (MessageBoxW(hwnd, msg.c_str(), L"短句模型授权", MB_YESNO | MB_DEFBUTTON2) == IDYES &&
+                    (enabled || identity == WubiModelIdentity()) && !SetWubiModelApproval(!enabled))
+                    ShowSettingsFailure(L"授权未保存");
+            }
+            PostConfig();
+        }
+        else if (type == "viewWubiSentences")
+        {
+            std::wstring report;
+            auto now = WubiSentence::Hour();
+            WubiSentence::Visit([&](const wchar_t *app, const WubiSentence::Batch &b) {
+                for (unsigned i = 0; i < WubiSentence::Capacity; ++i)
+                {
+                    const auto &e = b.events[i];
+                    if (!WubiSentence::Live(e, now) || report.size() >= 3500) continue;
+                    report += std::wstring(app) + L"：" + WubiSentence::Display(e.from) + L" → " +
+                              WubiSentence::Display(e.to) + L" （已分析 " +
+                              std::to_wstring(WubiSentence::Evidence(b, e, now)) + L" 次）\n";
+                }
+            });
+            MessageBoxW(hwnd, report.empty() ? L"暂无短句记录。" : report.c_str(), L"近期短句样本", MB_OK);
+        }
+        else if (type == "clearLocalWubiHabits")
+        {
+            if (MessageBoxW(hwnd, L"清空所有应用的五笔搭配和短句记录？此操作无法撤销。", L"本地习惯联想",
+                            MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES)
+            {
+                const LONG rc = WubiHabit::Clear();
+                if (rc != ERROR_SUCCESS && rc != ERROR_FILE_NOT_FOUND)
+                    MessageBoxW(hwnd, L"未能清空搭配记录。", L"本地习惯联想", MB_OK | MB_ICONERROR);
+            }
         }
         else if (type == "openShuangpinDirectory")
         {
@@ -2505,6 +2569,33 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
     if (const int icon_result = profile_icon::RunElevatedApplyIfRequested(command_line); icon_result >= 0)
         return icon_result;
     const std::wstring arguments = command_line ? command_line : L"";
+    if (arguments == L"--quick-wubi-word")
+    {
+        wchar_t word[WubiQuickWord::MaxUnits + 1]{};
+        DWORD n = GetEnvironmentVariableW(WubiQuickWord::Payload, word, ARRAYSIZE(word));
+        SetEnvironmentVariableW(WubiQuickWord::Payload, nullptr);
+        if (!WubiQuickWord::Valid(word, n)) return 1;
+        auto message = string_to_wstring(SettingsDictionary::AddQuickWubiWord(wstring_to_string(word)));
+        POINT pt{};
+        GetCursorPos(&pt);
+        MONITORINFO mi{sizeof(mi)};
+        if (!GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mi)) return 1;
+        const int width = (std::min)(520L, mi.rcWork.right - mi.rcWork.left);
+        HWND toast = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+            L"STATIC", message.c_str(), WS_POPUP | WS_BORDER | SS_CENTER | SS_CENTERIMAGE,
+            (std::clamp)(pt.x, mi.rcWork.left, mi.rcWork.right - width),
+            (std::clamp)(pt.y + 20, mi.rcWork.top, mi.rcWork.bottom - 44), width, 44,
+            nullptr, nullptr, instance, nullptr);
+        if (!toast) return 1;
+        ShowWindow(toast, SW_SHOWNOACTIVATE);
+        if (SetTimer(toast, 1, 3000, nullptr))
+        {
+            MSG msg{};
+            while (GetMessageW(&msg, nullptr, 0, 0) > 0 && msg.message != WM_TIMER) DispatchMessageW(&msg);
+        }
+        DestroyWindow(toast);
+        return 0;
+    }
     UINT open_section_message = kActivateExistingWindow;
     if (arguments.find(L"--about") != std::wstring::npos)
     {

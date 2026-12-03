@@ -384,7 +384,9 @@ HRESULT CMetasequoiaIME::_HandleCommitCandidateAndContinue(TfEditCookie ec, _In_
         }
         CStringRange commitRange;
         commitRange.Set(commitText.c_str(), commitText.length());
-        return _AddCharAndFinalize(ec, pContext, &commitRange);
+        const HRESULT result = _AddCharAndFinalize(ec, pContext, &commitRange);
+        if (result == S_OK) _HabitCommitted(ec, pContext, commitText);
+        return result;
     }
 
     // Trim with the count from the Server, clamped to what this process actually holds. The Server
@@ -408,7 +410,8 @@ HRESULT CMetasequoiaIME::_HandleCommitCandidateAndContinue(TfEditCookie ec, _In_
         }
     }
 
-    _HandleCompleteCommitFirst(ec, pContext);
+    if (_HandleCompleteCommitFirst(ec, pContext) == S_OK && !commitText.empty())
+        _HabitCommitted(ec, pContext, commitText, remainder.empty());
 
     if (remainder.empty() || pCompositionProcessorEngine == nullptr)
     {
@@ -501,7 +504,9 @@ HRESULT CMetasequoiaIME::_HandleCommitVoiceComposition(TfEditCookie ec, _In_ ITf
     {
         return hr;
     }
-    return _HandleCompleteCommitFirst(ec, pContext);
+    hr = _HandleCompleteCommitFirst(ec, pContext);
+    if (hr == S_OK) _SentenceCommitted(ec, pContext, text);
+    return hr;
 }
 
 HRESULT CMetasequoiaIME::_HandleCancelVoiceComposition(TfEditCookie ec, _In_ ITfContext *pContext)
@@ -1725,6 +1730,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
     // revert it. An auto-completed pair does not arm it -- only a symbol that
     // reached the document on its own converts.
     _NoteCommittedChinesePunctuation(punctuationStr, pairedClosing != 0, beforeChar);
+    if (!pairedClosing) _SentenceCommitted(ec, pContext, punctuationCommitText);
 
     return S_OK;
 }

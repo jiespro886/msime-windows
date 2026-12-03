@@ -84,6 +84,7 @@ include_directories("./src/UI")
 include_directories("./src/Utils")
 
 add_library(${PROJECT_NAME} SHARED
+    "./src/UI/LocalWubiHint.cpp"
     # Candidate
     "./src/Candidate/EnumTfCandidates.cpp"
     "./src/Candidate/EnumTfCandidates.h"
@@ -194,7 +195,7 @@ add_library(${PROJECT_NAME} SHARED
     "./src/Server.cpp"
 )
 
-target_link_libraries(${PROJECT_NAME} PRIVATE fmt::fmt-header-only)
+target_link_libraries(${PROJECT_NAME} PRIVATE fmt::fmt-header-only comctl32)
 
 set_property(TARGET ${PROJECT_NAME} PROPERTY
     MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

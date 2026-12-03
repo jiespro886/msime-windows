@@ -467,6 +467,13 @@ class GhostButton : public msimeui::Visual
         SetMargin({0.0f, 2.0f, 0.0f, 0.0f});
     }
 
+    void SetCaption(std::wstring text)
+    {
+        if (text_ == text) return;
+        text_ = std::move(text);
+        InvalidateVisual();
+    }
+
     void SetOnClick(std::function<void()> handler)
     {
         onClick_ = std::move(handler);
@@ -1669,6 +1676,27 @@ VisualPtr BuildInputPage(PageContext &context)
         settings.minWidth = 110.0f;
         settings.menuMinWidth = 110.0f;
         auto scheme = BindDropdown(context, "input.wubi_schema", Options({{"wubi86", L"86 五笔"}}), settings);
+        auto key = BindDropdown(context, "input.quick_wubi_key", Options({
+            {"off", L"未绑定"}, {"F1", L"F1"}, {"F2", L"F2"}, {"F3", L"F3"}, {"F4", L"F4"},
+            {"F5", L"F5"}, {"F6", L"F6"}, {"F7", L"F7"}, {"F8", L"F8"}, {"F9", L"F9"},
+            {"F10", L"F10"}, {"F11", L"F11"}, {"F12", L"F12"}}), settings);
+        auto apps = std::make_shared<ApiField>(L"允许学习的应用（分号分隔）", L"notepad.exe; WINWORD.EXE", false, false);
+        apps->SetOnCommit([model](const std::wstring &text) { model->Update("input.wubi_learning_apps", Narrow(text)); });
+        std::weak_ptr<ApiField> weakApps = apps;
+        context.OnConfig([model, weakApps]() {
+            if (auto field = weakApps.lock()) field->SetText(Widen(model->GetString("input.wubi_learning_apps")));
+        });
+        auto clearHabits = std::make_shared<GhostButton>(L"清空记录");
+        clearHabits->SetOnClick([model]() { model->Post("clearLocalWubiHabits"); });
+        auto review = std::make_shared<GhostButton>(L"查看样本");
+        review->SetOnClick([model]() { model->Post("viewWubiSentences"); });
+        auto consent = std::make_shared<GhostButton>(L"模型授权");
+        consent->SetOnClick([model]() { model->Post("configureWubiSentenceModel"); });
+        std::weak_ptr<GhostButton> weakConsent = consent;
+        context.OnConfig([weakConsent, model]() {
+            if (auto btn = weakConsent.lock())
+                btn->SetCaption(model->GetBool("input.wubi_model_approved") ? L"撤销授权" : L"授权模型");
+        });
         // z 键只剩通配两态，配置值仍是字符串 off | wildcard。
         auto zMode = std::make_shared<ToggleSwitch>(false);
         zMode->SetOnChanged([model](bool on) { model->Update("input.wubi_z_mode", on ? "wildcard" : "off"); });
@@ -1680,10 +1708,20 @@ VisualPtr BuildInputPage(PageContext &context)
         s->chineseSections.push_back(AddHideableSection(
             page,
             Col({MakeRow(L"五笔方案", L"", scheme),
+                 ItemSetting(L"快速五笔造词", L"在候选右键菜单或选区中加入词组", Toggle(context, "input.quick_wubi_enabled"), false, false),
+                 MakeRow(L"选中文本造词", L"仅在选中汉字词组时使用", key),
+                 apps,
                  ItemSetting(L"拼音混输", L"同一串字母同时给五笔码表和全拼，五笔候选在前",
                              Toggle(context, "input.wubi_mixed_pinyin"), true, false),
                  ItemSetting(L"候选字词显示五笔全码", L"显示单字和词语的码表编码；z 通配候选显示实际匹配码",
                              Toggle(context, "input.wubi_show_full_code"), false, false),
+                 ItemSetting(L"本地习惯联想", L"按应用学习相邻字词；上屏后点选建议，继续打字则忽略",
+                             Toggle(context, "input.wubi_local_habits"), false, false),
+                 ItemSetting(L"五笔搭配记录", L"", clearHabits, false, false),
+                 ItemSetting(L"本地短句联想", L"仅学习允许应用中的连续短句，样本保留七天；关闭即暂停",
+                             Toggle(context, "input.wubi_local_sentences"), false, false),
+                 ItemSetting(L"短句记录", L"", review, false, false),
+                 ItemSetting(L"模型归类", L"可单独授权或撤销向当前模型发送前句", consent, false, false),
                  ItemSetting(L"z 键通配", L"开启后 z 可匹配码表中该位置的任意字母（含首位），常用于首码不确定时起头",
                              zMode, false, false),
                  ItemSetting(L"四码唯一时自动上屏",

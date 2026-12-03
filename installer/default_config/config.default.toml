@@ -380,6 +380,12 @@ wubi_schema = "wubi86"
 # 五笔拼音混输：同一串字母同时给五笔码表和全拼，五笔候选在前、拼音候选按权重追加在后
 wubi_mixed_pinyin = false
 wubi_show_full_code = false
+wubi_local_habits = false
+wubi_local_sentences = false
+wubi_model_consent = ""
+wubi_learning_apps = ""
+quick_wubi_key = "off"
+quick_wubi_enabled = false
 # 五笔 z 键角色，可选："off", "wildcard"：
 #   off      -> z 不进码（默认）
 #   wildcard -> z 匹配码表中该位置的任意一个字母（含首位）

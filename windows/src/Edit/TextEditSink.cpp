@@ -134,6 +134,31 @@ STDAPI CMetasequoiaIME::OnEndEdit(__RPC__in_opt ITfContext *pContext, TfEditCook
     }
     if (SUCCEEDED(pEditRecord->GetSelectionStatus(&isSelectionChanged)) && isSelectionChanged)
     {
+        if (_sentenceAnchor && !_IsComposing())
+        {
+            TF_SELECTION s{};
+            ULONG got = 0;
+            LONG a = -1, z = -1;
+            bool same = _sentenceContext == pContext &&
+                pContext->GetSelection(ecReadOnly, TF_DEFAULT_SELECTION, 1, &s, &got) == S_OK && got == 1 && s.range &&
+                SUCCEEDED(s.range->CompareStart(ecReadOnly, _sentenceAnchor, TF_ANCHOR_START, &a)) &&
+                SUCCEEDED(s.range->CompareEnd(ecReadOnly, _sentenceAnchor, TF_ANCHOR_END, &z)) && !a && !z;
+            if (s.range) s.range->Release();
+            if (!same) _ResetSentence();
+        }
+        if (_habitAnchor && !_IsComposing())
+        {
+            TF_SELECTION sel{};
+            ULONG got = 0;
+            LONG start = 1, end = 1;
+            const bool unchanged = _habitContext == pContext && _habitAnchor &&
+                SUCCEEDED(pContext->GetSelection(ecReadOnly, TF_DEFAULT_SELECTION, 1, &sel, &got)) &&
+                got == 1 && sel.range &&
+                SUCCEEDED(sel.range->CompareStart(ecReadOnly, _habitAnchor, TF_ANCHOR_START, &start)) &&
+                SUCCEEDED(sel.range->CompareEnd(ecReadOnly, _habitAnchor, TF_ANCHOR_END, &end)) && !start && !end;
+            if (sel.range) sel.range->Release();
+            if (!unchanged) _ResetHabits(false);
+        }
         // If the selection is moved to out side of the current composition,
         // we terminate the composition. This TextService supports only one
         // composition in one context object.

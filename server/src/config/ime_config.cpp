@@ -85,6 +85,11 @@ std::string g_wubi_schema = "wubi86";
 // 五笔拼音混输是独立开关：同一串字母同时给五笔码表和全拼，五笔候选在前。与 z 键角色无关。
 bool g_wubi_mixed_pinyin = false;
 bool g_wubi_show_full_code = false;
+bool g_wubi_local_habits = false;
+bool g_quick_wubi_enabled = false;
+bool g_wubi_sentences = false;
+std::string g_wubi_model_consent;
+std::string g_wubi_learning_apps, g_quick_wubi_key = "off";
 // 造词时 Esc 只清掉还没选的拼音、保留已选的词（小狼毫风格），第二次 Esc 才整体取消。默认关闭。
 bool g_escape_keeps_selected_word = false;
 // 回车上屏英文时顺带写入英文词库。默认开启，保持原有行为。
@@ -545,6 +550,12 @@ bool LoadImeConfig()
         g_wubi_schema = tbl["input"]["wubi_schema"].value_or(std::string("wubi86"));
         g_wubi_mixed_pinyin = tbl["input"]["wubi_mixed_pinyin"].value_or(false);
         g_wubi_show_full_code = tbl["input"]["wubi_show_full_code"].value_or(false);
+        g_wubi_local_habits = tbl["input"]["wubi_local_habits"].value_or(false);
+        g_quick_wubi_enabled = tbl["input"]["quick_wubi_enabled"].value_or(false);
+        g_wubi_sentences = tbl["input"]["wubi_local_sentences"].value_or(false);
+        g_wubi_model_consent = tbl["input"]["wubi_model_consent"].value_or(std::string{});
+        g_wubi_learning_apps = tbl["input"]["wubi_learning_apps"].value_or(std::string{});
+        g_quick_wubi_key = tbl["input"]["quick_wubi_key"].value_or(std::string{"off"});
         g_escape_keeps_selected_word = tbl["input"]["escape_keeps_selected_word"].value_or(false);
         g_enter_learns_english_word = tbl["input"]["enter_learns_english_word"].value_or(true);
         const std::string z_mode = tbl["input"]["wubi_z_mode"].value_or(std::string("off"));

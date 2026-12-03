@@ -25,6 +25,9 @@ void RefreshPunctuationLockFromConfig();
 
 struct SwitchLanguageHotkeys
 {
+    bool local_wubi_habits = false;
+    unsigned quick_wubi_vk = 0;
+    bool local_wubi_sentences = false;
     bool shift = true;
     bool ctrl = false;
     bool ctrl_alt_space = true;

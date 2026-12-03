@@ -14,6 +14,7 @@
 // the host exists.
 constexpr UINT_PTR TIMER_ID_PLACE_FTB = 4;
 constexpr UINT_PTR TIMER_ID_CONFIG_SYNC = 7;
+constexpr UINT_PTR TIMER_WUBI_MAINTENANCE = 0x5742;
 // Remeasure FTB after live DPI / display-mode changes.
 constexpr UINT_PTR TIMER_ID_FTB_DPI_REMEASURE = 10;
 constexpr UINT_PTR TIMER_ID_CANDIDATE_MOVE_SETTLE = 11;

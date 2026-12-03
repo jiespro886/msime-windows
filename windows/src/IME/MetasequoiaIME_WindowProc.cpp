@@ -236,6 +236,9 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
 
     switch (message)
     {
+    case WM_AcceptLocalWubiHint:
+        pIME->_RequestLocalWubiHint(wParam);
+        return 0;
     case WM_BareShiftRelease:
         pIME->_HandleHookedBareShiftRelease(static_cast<UINT>(wParam));
         return 0;

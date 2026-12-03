@@ -5,6 +5,7 @@
 #include "Ipc.h"
 #include "DeferredKeyFailurePolicy.h"
 #include "char_classify.h"
+#include "../../../engine/contracts/wubi_habit_model.h"
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -57,6 +58,7 @@ const DWORD WM_ApplyUiLessCandidates = WM_USER + 31;
 const DWORD WM_ApplyCapsLockEdge = WM_USER + 32;
 // Worker CancelComposition: drop the composition without committing, as Esc does.
 const DWORD WM_CancelServerComposition = WM_USER + 33;
+const DWORD WM_AcceptLocalWubiHint = WM_USER + 34;
 constexpr ULONG_PTR SMART_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535050u;
 constexpr ULONG_PTR PAIRED_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535051u;
 // Synthetic input that this tip generates carries a marker meaning "this tip
@@ -293,6 +295,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     HRESULT _HandleToogleIMEMode(TfEditCookie ec, _In_ ITfContext *pContext);
     void _ClearCreatingWordState();
     HRESULT _HandleInsertText(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text);
+    HRESULT _AcceptLocalWubiHint(TfEditCookie ec, ITfContext *ctx, UINT_PTR token);
     HRESULT _HandleCycleInputMode(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &payload);
     HRESULT _HandleCommitCandidateAndContinue(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &payload);
     HRESULT _HandleUpdateVoiceComposition(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text);
@@ -912,6 +915,31 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     DWORD _dwSIPIMEOnOffCompartmentSinkCookie;
 
     HWND _msgWndHandle;
+    HWND _habitPopup{}, _habitFocus{};
+    ITfContext *_habitContext{};
+    ITfRange *_habitAnchor{};
+    UINT_PTR _habitGeneration{};
+    ULONGLONG _habitTick{};
+    WubiHabit::Recent _habitRecent{};
+    std::wstring _habitPendingFrom, _habitPrevious, _habitNext;
+    void _HideHabitPopup();
+    void _ResetHabits(bool all = true);
+    void _ResetSentence();
+    void _SentenceCommitted(TfEditCookie ec, ITfContext *ctx, const std::wstring &text);
+    void _ObserveWord(TfEditCookie ec, ITfContext *ctx, const std::wstring &word, bool offer);
+    void _ShowHabitPopup(TfEditCookie ec, ITfContext *ctx);
+    bool _sentenceSuggestion{};
+    ITfContext *_sentenceContext{};
+    ITfRange *_sentenceAnchor{};
+    HWND _sentenceFocus{};
+    ULONGLONG _sentenceTick{};
+    std::wstring _sentenceOlder, _sentenceLast, _sentenceDraft;
+    void _HabitCommitted(TfEditCookie ec, ITfContext *ctx, const std::wstring &word, bool offer = true);
+    void _RequestLocalWubiHint(UINT_PTR token);
+    bool _HabitAllowed(TfEditCookie ec, ITfContext *ctx, bool sentence = false);
+    bool _HabitSensitive(TfEditCookie ec, ITfContext *ctx);
+    bool _QuickWubiKey(ITfContext *ctx, WPARAM key, LPARAM flags, bool apply);
+    bool _LaunchQuickWubiWord(const std::wstring &word);
     HKEY _themeRegKey;
     HANDLE _themeRegEvent;
     std::thread *_pThemeWatcherThread;

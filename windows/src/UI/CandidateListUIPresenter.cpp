@@ -49,6 +49,7 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
     DWORD_PTR candidateLen = keystrokeBufLen;
     CStringRange candidateString(keyStrokebuffer);
     const std::wstring &pendingCommitCandidate = prefetchedText;
+    std::wstring habitWord;
 
     // _pCandidateListUIPresenter is null in uwp/metro apps; the commit path below does not
     // need it, so there is nothing to branch on here.
@@ -73,7 +74,8 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
                 return hr;
             }
 
-            _HandleCompleteCommitFirst(ec, pContext);
+            if (_HandleCompleteCommitFirst(ec, pContext) == S_OK && hr == S_OK)
+                _HabitCommitted(ec, pContext, pendingCommitCandidate);
             return hr;
         }
 
@@ -120,6 +122,7 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
                 return _CommitMultilineCandidate(ec, pContext, serverCandidateString);
             }
             candidateString.Set(serverCandidateString.c_str(), serverCandidateString.length());
+            habitWord = serverCandidateString;
             hr = _InsertTextToComposition(ec, pContext, &candidateString);
             if (FAILED(hr))
             {
@@ -142,8 +145,8 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
         }
     }
 
-    _HandleCompleteCommitFirst(ec, pContext);
-
+    if (_HandleCompleteCommitFirst(ec, pContext) == S_OK && hr == S_OK && !habitWord.empty())
+        _HabitCommitted(ec, pContext, habitWord);
     return hr;
 }
 

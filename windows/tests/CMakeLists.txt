@@ -15,6 +15,10 @@ target_include_directories(test_vim_mode PRIVATE ../src)
 target_compile_features(test_vim_mode PRIVATE cxx_std_17)
 add_test(NAME vim_mode COMMAND test_vim_mode)
 
+add_executable(test_wubi_habits wubi_habits.cpp)
+target_compile_features(test_wubi_habits PRIVATE cxx_std_17)
+add_test(NAME wubi_habits COMMAND test_wubi_habits)
+
 add_executable(test_client_fallback client_fallback.cpp)
 target_include_directories(test_client_fallback PRIVATE ../src)
 target_compile_features(test_client_fallback PRIVATE cxx_std_17)

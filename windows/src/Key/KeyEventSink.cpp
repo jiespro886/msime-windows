@@ -28,6 +28,7 @@
 #include "../../../engine/contracts/ipc_negotiation.h"
 #include "../../../engine/contracts/dictionary_lookup_keys.h"
 #include "KeyEventSinkInternal.h"
+#include "../../../engine/contracts/wubi_quick_word.h"
 #include "VimMode.h"
 
 using namespace key_event_sink_detail;
@@ -99,14 +100,14 @@ bool IsSensitiveInputScope(InputScope scope)
 
 // Reads the input scope the host declared at the selection. Hosts that expose
 // none (most Win32 controls) read as not sensitive.
-bool SelectionHasSensitiveInputScope(_In_ ITfContext *context, TfEditCookie ec)
+bool SelectionHasSensitiveInputScope(_In_ ITfContext *context, TfEditCookie ec, bool failClosed = false)
 {
     ITfProperty *property = nullptr;
     if (FAILED(context->GetProperty(kGuidPropInputScope, &property)) || property == nullptr)
     {
-        return false;
+        return failClosed;
     }
-    bool sensitive = false;
+    bool sensitive = failClosed;
     TF_SELECTION selection{};
     ULONG fetched = 0;
     if (SUCCEEDED(context->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &fetched)) && fetched == 1 &&
@@ -114,7 +115,9 @@ bool SelectionHasSensitiveInputScope(_In_ ITfContext *context, TfEditCookie ec)
     {
         VARIANT value;
         VariantInit(&value);
-        if (SUCCEEDED(property->GetValue(ec, selection.range, &value)) && value.vt == VT_UNKNOWN && value.punkVal)
+        const HRESULT read = property->GetValue(ec, selection.range, &value);
+        if (SUCCEEDED(read) && value.vt == VT_EMPTY) sensitive = false;
+        if (SUCCEEDED(read) && value.vt == VT_UNKNOWN && value.punkVal)
         {
             ITfInputScope *inputScope = nullptr;
             if (SUCCEEDED(
@@ -125,9 +128,12 @@ bool SelectionHasSensitiveInputScope(_In_ ITfContext *context, TfEditCookie ec)
                 UINT count = 0;
                 if (SUCCEEDED(inputScope->GetInputScopes(&scopes, &count)) && scopes)
                 {
+                    sensitive = false;
                     for (UINT i = 0; i < count && !sensitive; ++i)
                     {
-                        sensitive = IsSensitiveInputScope(scopes[i]);
+                        sensitive = IsSensitiveInputScope(scopes[i]) ||
+                            (failClosed && (scopes[i] == IS_PRIVATE || scopes[i] == IS_CURRENCY_AMOUNT ||
+                                            scopes[i] == IS_EMAIL_SMTPEMAILADDRESS || scopes[i] == IS_TELEPHONE_FULLTELEPHONENUMBER));
                     }
                     CoTaskMemFree(scopes);
                 }
@@ -143,6 +149,32 @@ bool SelectionHasSensitiveInputScope(_In_ ITfContext *context, TfEditCookie ec)
     property->Release();
     return sensitive;
 }
+
+class QuickWordSelection final : public CEditSessionBase
+{
+  public:
+    QuickWordSelection(CMetasequoiaIME *ime, ITfContext *ctx, std::wstring &word)
+        : CEditSessionBase(ime, ctx), word_(word) {}
+    STDMETHODIMP DoEditSession(TfEditCookie ec) override
+    {
+        if (SelectionHasSensitiveInputScope(_pContext, ec, true)) return S_FALSE;
+        TF_SELECTION s{};
+        ULONG fetched = 0, count = 0;
+        wchar_t text[WubiQuickWord::MaxUnits + 1]{};
+        if (_pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &s, &fetched) != S_OK || !s.range) return S_FALSE;
+        // Advance only this returned range, never the document selection. TSF can
+        // return a partial run; do not silently add a prefix of a larger selection.
+        auto hr = s.range->GetText(ec, TF_TF_MOVESTART, text, ARRAYSIZE(text), &count);
+        BOOL empty = FALSE;
+        if (SUCCEEDED(hr)) hr = s.range->IsEmpty(ec, &empty);
+        s.range->Release();
+        if (fetched != 1 || FAILED(hr) || !empty || !WubiQuickWord::Valid(text, count)) return S_FALSE;
+        word_.assign(text, count);
+        return S_OK;
+    }
+  private:
+    std::wstring &word_;
+};
 
 class CSensitiveFieldEditSession : public CEditSessionBase
 {
@@ -791,8 +823,40 @@ Exit:
 // Called by the system whenever this service gets the keystroke device focus.
 //----------------------------------------------------------------------------
 
+bool CMetasequoiaIME::_QuickWubiKey(ITfContext *ctx, WPARAM key, LPARAM flags, bool apply)
+{
+    if (key < VK_F1 || key > VK_F12 || key != FanyUtils::ReadConfiguredSwitchLanguageHotkeys().quick_wubi_vk ||
+        IsAutoRepeat(flags) || _IsKeyboardDisabled() || _IsCompositionActiveForKeyGuard() || _HasDeferredKeyBarrier() ||
+        _candidateMode != CANDIDATE_NONE) return false;
+    for (auto mod : {VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN})
+        if (GetKeyState(mod) & 0x8000) return false;
+    HWND focus = GetFocus();
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    if (!focus || pid != GetCurrentProcessId()) return false;
+    wchar_t cls[96]{};
+    if (!GetClassNameW(focus, cls, ARRAYSIZE(cls))) return false;
+    if ((!_wcsicmp(cls, L"Edit") || !_wcsnicmp(cls, L"RichEdit", 8)) &&
+        (GetWindowLongPtrW(focus, GWL_STYLE) & ES_PASSWORD)) return false;
+    std::wstring word;
+    auto *session = new (std::nothrow) QuickWordSelection(this, ctx, word);
+    if (!session) return false;
+    HRESULT result = E_FAIL;
+    const auto request = ctx->RequestEditSession(_tfClientId, session, TF_ES_SYNC | TF_ES_READ, &result);
+    session->Release();
+    if (FAILED(request) || result != S_OK || word.empty()) return false;
+    if (apply && !_LaunchQuickWubiWord(word)) MessageBeep(MB_ICONWARNING);
+    return true;
+}
+
+bool CMetasequoiaIME::_HabitSensitive(TfEditCookie ec, ITfContext *ctx)
+{
+    return SelectionHasSensitiveInputScope(ctx, ec, true);
+}
+
 STDAPI CMetasequoiaIME::OnSetFocus(BOOL fForeground)
 {
+    if (!fForeground) _ResetHabits();
     // Activation can precede keystroke focus (Notepad TIP reload). TSF need
     // not send another document-focus callback before delivering keys. A
     // background thread waits for WM_ThreadFocus instead.
@@ -890,6 +954,19 @@ void CMetasequoiaIME::_NotePassthroughStatistics(UINT virtualKey, WCHAR wch, boo
 
 STDAPI CMetasequoiaIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *pIsEaten)
 {
+    const bool sentenceBoundary = wParam == VK_BACK || wParam == VK_DELETE || wParam == VK_ESCAPE ||
+        (wParam >= VK_PRIOR && wParam <= VK_DOWN) || wParam == VK_TAB || wParam == VK_RETURN ||
+        (GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_LWIN) & 0x8000);
+    if (_sentenceContext && (sentenceBoundary || _sentenceContext != pContext)) _ResetSentence();
+    if (_habitContext)
+    {
+        if (pContext != _habitContext || (GetKeyState(VK_CONTROL) & 0x8000) ||
+            (GetKeyState(VK_MENU) & 0x8000) ||
+            !((wParam >= 'A' && wParam <= 'Z') || (wParam >= '0' && wParam <= '9') || wParam == VK_SPACE))
+            _ResetHabits(false);
+        else
+            _HideHabitPopup();
+    }
     if (pContext == nullptr || pIsEaten == nullptr)
     {
         return E_INVALIDARG;
@@ -900,6 +977,7 @@ STDAPI CMetasequoiaIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARA
         *pIsEaten = FALSE;
         return S_OK;
     }
+    if (_QuickWubiKey(pContext, wParam, lParam, false)) { *pIsEaten = TRUE; return S_OK; }
     const DWORD testKeyMessageTime = static_cast<DWORD>(GetMessageTime());
     const bool repeatedTestKeyDown =
         _capsLockTestKeyDownPending && _capsLockTestKeyDownMessageTime == testKeyMessageTime;
@@ -1065,6 +1143,7 @@ STDAPI CMetasequoiaIME::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lP
         *pIsEaten = FALSE;
         return S_OK;
     }
+    if (_QuickWubiKey(pContext, wParam, lParam, true)) { *pIsEaten = TRUE; return S_OK; }
     const bool matchingTestKeyDownHandled =
         _capsLockTestKeyDownPending && _capsLockTestKeyDownMessageTime == static_cast<DWORD>(GetMessageTime());
     _capsLockTestKeyDownPending = false;

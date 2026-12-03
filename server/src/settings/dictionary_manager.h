@@ -6,4 +6,5 @@
 namespace SettingsDictionary
 {
 boost::json::object HandleRequest(const boost::json::object &request);
+std::string AddQuickWubiWord(const std::string &word);
 }

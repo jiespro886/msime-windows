@@ -6,6 +6,7 @@
 
 #include <windows.h>
 #include <sqlite3.h>
+#include "engine/contracts/wubi_app_policy.h"
 #include <stdlib.h>
 
 #include <filesystem>
@@ -724,6 +725,27 @@ TEST_CASE(HansImportIsRoutedByTheTargetDictionary)
     REQUIRE(!quanpin.at("ok").as_bool());
     REQUIRE(message_of(quanpin).rfind("打开五笔词库失败", 0) != 0);
     REQUIRE(message_of(quanpin) != "该词库不支持纯汉字导入");
+}
+
+TEST_CASE(QuickWubiWordUsesDerivedCodeAndDoesNotDuplicate)
+{
+    ScopedWubiDataDir data;
+    const ScopedDataDir scoped(data.path());
+    REQUIRE_EQ(SettingsDictionary::AddQuickWubiWord("环境"), std::string("已加入：环境 (ggfu)"));
+    REQUIRE_EQ(SettingsDictionary::AddQuickWubiWord("环境"), std::string("已存在：环境 (ggfu)"));
+    REQUIRE_EQ(SettingsDictionary::AddQuickWubiWord("环境\n环境"), std::string("仅支持汉字词组"));
+    REQUIRE_EQ(SettingsDictionary::AddQuickWubiWord("观园"), std::string("词内有字缺少五笔编码"));
+}
+
+TEST_CASE(WubiLearningRequiresExactExecutableConsent)
+{
+    REQUIRE(!WubiAppPolicy::Check("", "notepad.exe"));
+    REQUIRE(WubiAppPolicy::Check("notepad.exe; WINWORD.EXE", "winword.exe"));
+    REQUIRE(!WubiAppPolicy::Check("notepad.exe", "mynotepad.exe"));
+    REQUIRE(!WubiAppPolicy::Check("notepad.exe;*.exe", "notepad.exe"));
+    REQUIRE(!WubiAppPolicy::Check("C:\\Windows\\notepad.exe", "notepad.exe"));
+    REQUIRE_EQ(WubiAppPolicy::FunctionKey("F12"), 12u);
+    REQUIRE_EQ(WubiAppPolicy::FunctionKey("RightAlt"), 0u);
 }
 
 TEST_CASE(HansImportIntoWubiWritesDerivedCodesAtTheWubiWeight)

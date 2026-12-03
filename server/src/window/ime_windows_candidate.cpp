@@ -1,6 +1,10 @@
 // 候选窗宿主的窗口过程：显示 / 隐藏 / 移动消息与去重、隐藏宽限、DPI 变化、状态切换转发、
 // 配置同步定时器，以及候选上的鼠标动作。
 #include "window/ime_windows_internal.h"
+#include "engine/contracts/wubi_sentence_store_win.h"
+#include "engine/contracts/wubi_app_policy.h"
+#include "window/wubi_sentence_analysis.h"
+#include "utils/common_utils.h"
 #include "global/globals.h"
 #include "config/ime_config.h"
 #include "conversion/chinese_converter.h"
@@ -573,6 +577,21 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
     switch (message)
     {
     case WM_TIMER: {
+        if (wParam == TIMER_WUBI_MAINTENANCE)
+        {
+            LASTINPUTINFO idle{sizeof(idle)};
+            const bool analyze = GetWubiSentences() && GetLastInputInfo(&idle) &&
+                                 GetTickCount() - idle.dwTime >= 2 * 60 * 1000;
+            const auto apps = GetWubiLearningApps();
+            WubiSentence::Visit([&](const wchar_t *app, WubiSentence::Batch &batch) {
+                const bool allowed = analyze && WubiAppPolicy::Check(apps, wstring_to_string(app));
+                auto now = WubiSentence::Hour();
+                if (WubiSentence::Maintain(batch, now, allowed))
+                    RegSetKeyValueW(HKEY_CURRENT_USER, WubiSentence::Path, app, REG_BINARY, &batch, sizeof(batch));
+                if (allowed) SentenceAnalysis::MaybeStart(app, batch, now);
+            });
+            break;
+        }
         if (wParam == TIMER_ID_CANDIDATE_CARET_FALLBACK)
         {
             KillTimer(hwnd, TIMER_ID_CANDIDATE_CARET_FALLBACK);
@@ -614,6 +633,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         }
         if (wParam == TIMER_ID_CONFIG_SYNC)
         {
+            SentenceAnalysis::Poll();
             const SchemeType previous_input_scheme = GetConfiguredActiveInputScheme();
             const bool previous_trilingual_cycle = GetConfiguredTrilingualCycleEnabled();
             const std::string previous_shuangpin_schema = GetConfiguredShuangpinSchema();

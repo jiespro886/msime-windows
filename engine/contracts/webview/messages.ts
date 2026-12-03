@@ -7,6 +7,9 @@ export type ClientMessage =
   | { "type": "openSkinDirectory"; "protocolVersion"?: 1 }
   | { "type": "openLogDirectory"; "protocolVersion"?: 1 }
   | { "type": "openHelpcodeDirectory"; "protocolVersion"?: 1 }
+  | { "type": "clearLocalWubiHabits"; "protocolVersion"?: 1 }
+  | { "type": "viewWubiSentences"; "protocolVersion"?: 1 }
+  | { "type": "configureWubiSentenceModel"; "protocolVersion"?: 1 }
   | { "type": "openShuangpinDirectory"; "protocolVersion"?: 1 }
   | { "type": "collocationModelDownload"; "protocolVersion"?: 1; "data": { "modelId": string } }
   | { "type": "collocationModelDelete"; "protocolVersion"?: 1; "data": { "modelId": string } }
@@ -98,6 +101,9 @@ export type SettingsMessage =
   | { "type": "openSkinDirectory"; "protocolVersion"?: 1 }
   | { "type": "openLogDirectory"; "protocolVersion"?: 1 }
   | { "type": "openHelpcodeDirectory"; "protocolVersion"?: 1 }
+  | { "type": "clearLocalWubiHabits"; "protocolVersion"?: 1 }
+  | { "type": "viewWubiSentences"; "protocolVersion"?: 1 }
+  | { "type": "configureWubiSentenceModel"; "protocolVersion"?: 1 }
   | { "type": "openShuangpinDirectory"; "protocolVersion"?: 1 }
   | { "type": "collocationModelDownload"; "protocolVersion"?: 1; "data": { "modelId": string } }
   | { "type": "collocationModelDelete"; "protocolVersion"?: 1; "data": { "modelId": string } }

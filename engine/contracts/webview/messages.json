@@ -26,6 +26,9 @@
         "settings"
       ]
     },
+    "clearLocalWubiHabits": {"surfaces": ["settings"]},
+    "viewWubiSentences": {"surfaces": ["settings"]},
+    "configureWubiSentenceModel": {"surfaces": ["settings"]},
     "openShuangpinDirectory": {
       "surfaces": [
         "settings"

@@ -379,6 +379,19 @@ bool SetConfiguredWubiSchema(const std::string &schema);
 // 五笔拼音混输：独立开关，同一串字母同时给五笔码表和全拼。
 bool GetConfiguredWubiMixedPinyin();
 bool GetConfiguredWubiShowFullCode();
+bool GetConfiguredWubiLocalHabits();
+bool GetQuickWubiEnabled();
+bool SetQuickWubiEnabled(bool enabled);
+bool GetWubiSentences();
+std::string WubiModelIdentity();
+bool WubiModelApproved();
+bool SetWubiModelApproval(bool enabled);
+bool SetWubiSentences(bool enabled);
+const std::string &GetWubiLearningApps();
+const std::string &GetQuickWubiKey();
+bool SetWubiLearningApps(const std::string &value);
+bool SetQuickWubiKey(const std::string &value);
+bool SetConfiguredWubiLocalHabits(bool enabled);
 bool SetConfiguredWubiShowFullCode(bool enabled);
 bool SetConfiguredWubiMixedPinyin(bool enabled);
 // 造词时 Esc 只清未选拼音、保留已选词（小狼毫风格）；关闭时 Esc 直接整体取消。

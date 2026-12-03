@@ -163,6 +163,14 @@ bool RequestServerLaunch()
 
 } // namespace
 
+#include "../../../engine/contracts/wubi_quick_word_win.h"
+bool CMetasequoiaIME::_LaunchQuickWubiWord(const std::wstring &word)
+{
+    const auto server = ReadServerPath();
+    const auto slash = server.find_last_of(L"\\/");
+    return slash != server.npos && WubiQuickWord::Launch(server.substr(0, slash + 1) + L"MetasequoiaImeSettings.exe", word);
+}
+
 namespace metasequoia_ime_detail
 {
 UINT NextWindowMessageToken()
@@ -334,6 +342,7 @@ thread_local CMetasequoiaIME *CMetasequoiaIME::_bareShiftHookOwner = nullptr;
 
 CMetasequoiaIME::~CMetasequoiaIME()
 {
+    _ResetHabits();
     _UninitBareShiftKeyboardHook();
     _ClearDeferredKeyDowns();
     // Deactivate normally owns the unbind.  Keep this owner-aware fallback for
@@ -944,6 +953,7 @@ ExitError:
 
 STDAPI CMetasequoiaIME::Deactivate()
 {
+    _ResetHabits();
     _UninitBareShiftKeyboardHook();
     Global::HostUiLessMode = false;
     Global::CandidateUiLessMode = false;

@@ -8,6 +8,7 @@
 #include "defines/defines.h"
 #include "engine/common/helpcode_utils.h"
 #include "engine/contracts/direct_helpcode.h"
+#include "engine/contracts/wubi_app_policy.h"
 #include "engine/contracts/input_state_shortcuts.h"
 #include "engine/contracts/mid_sentence_helpcode.h"
 #include "engine/core/data_path.h"
@@ -268,6 +269,60 @@ bool SetConfiguredWubiZMode(const std::string &mode)
         return false;
     }
     g_wubi_z_mode = mode;
+    return true;
+}
+
+bool GetConfiguredWubiLocalHabits() { return g_wubi_local_habits; }
+bool GetQuickWubiEnabled() { return g_quick_wubi_enabled; }
+bool SetQuickWubiEnabled(bool enabled)
+{
+    if (!WriteConfiguredValue("input", "quick_wubi_enabled", enabled ? "true" : "false")) return false;
+    g_quick_wubi_enabled = enabled;
+    return true;
+}
+bool GetWubiSentences() { return g_wubi_sentences; }
+std::string WubiModelIdentity()
+{
+    const auto &cfg = GetConfiguredAiAssistant();
+    if (cfg.provider == "jev" || cfg.model.empty() || cfg.endpoint.rfind("https://", 0) != 0) return {};
+    return std::to_string(cfg.endpoint.size()) + ":" + cfg.endpoint + ":" + cfg.model + ":" + cfg.provider;
+}
+bool WubiModelApproved()
+{
+    return !g_wubi_model_consent.empty() && g_wubi_model_consent == WubiModelIdentity();
+}
+bool SetWubiModelApproval(bool enabled)
+{
+    const auto id = enabled ? WubiModelIdentity() : std::string{};
+    if ((enabled && id.empty()) || !WriteConfiguredValue("input", "wubi_model_consent", EscapeTomlBasicString(id))) return false;
+    g_wubi_model_consent = id;
+    return true;
+}
+bool SetWubiSentences(bool enabled)
+{
+    if (!WriteConfiguredValue("input", "wubi_local_sentences", enabled ? "true" : "false")) return false;
+    g_wubi_sentences = enabled;
+    return true;
+}
+const std::string &GetWubiLearningApps() { return g_wubi_learning_apps; }
+const std::string &GetQuickWubiKey() { return g_quick_wubi_key; }
+bool SetWubiLearningApps(const std::string &value)
+{
+    if (!WubiAppPolicy::Check(value, {}, true) || !WriteConfiguredValue("input", "wubi_learning_apps", EscapeTomlBasicString(value))) return false;
+    g_wubi_learning_apps = value;
+    return true;
+}
+bool SetQuickWubiKey(const std::string &value)
+{
+    if ((!WubiAppPolicy::FunctionKey(value) && value != "off") || !WriteConfiguredValue("input", "quick_wubi_key", EscapeTomlBasicString(value))) return false;
+    g_quick_wubi_key = value;
+    return true;
+}
+bool SetConfiguredWubiLocalHabits(bool enabled)
+{
+    if (!WriteConfiguredValue("input", "wubi_local_habits", enabled ? "true" : "false"))
+        return false;
+    g_wubi_local_habits = enabled;
     return true;
 }
 

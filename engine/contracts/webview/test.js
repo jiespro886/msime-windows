@@ -10,4 +10,10 @@ assert.deepEqual(JSON.parse(protocol.serializeClientMessage({type: 'configReques
 assert.throws(() => protocol.serializeClientMessage({type: 'candidate', data: 0}, 'candidate'), TypeError);
 assert.throws(() => protocol.serializeClientMessage({type: 'configUpdate', data: {path: 'input.mode', value: NaN}}, 'settings'), TypeError);
 assert.equal(protocol.validate({type: '__proto__'}, 'client', 'settings'), false);
+assert.equal(protocol.validate({type: 'clearLocalWubiHabits'}, 'client', 'settings'), true);
+assert.equal(protocol.validate({type: 'viewWubiSentences'}, 'client', 'settings'), true);
+assert.equal(protocol.validate({type: 'configureWubiSentenceModel'}, 'client', 'settings'), true);
+assert.equal(protocol.validate({type: 'configureWubiSentenceModel'}, 'client', 'candidate'), false);
+assert.equal(protocol.validate({type: 'viewWubiSentences'}, 'client', 'candidate'), false);
+assert.equal(protocol.validate({type: 'clearLocalWubiHabits'}, 'client', 'candidate'), false);
 console.log(`${cases.length} shared fixtures and serializer checks passed`);
