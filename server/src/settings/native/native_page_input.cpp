@@ -1682,6 +1682,8 @@ VisualPtr BuildInputPage(PageContext &context)
             Col({MakeRow(L"五笔方案", L"", scheme),
                  ItemSetting(L"拼音混输", L"同一串字母同时给五笔码表和全拼，五笔候选在前",
                              Toggle(context, "input.wubi_mixed_pinyin"), true, false),
+                 ItemSetting(L"候选字显示五笔全码", L"在单字旁显示五笔编码，包括拼音混输候选；不影响上屏文字",
+                             Toggle(context, "input.wubi_show_full_code"), false, false),
                  ItemSetting(L"z 键通配", L"开启后 z 可匹配码表中该位置的任意字母（含首位），常用于首码不确定时起头",
                              zMode, false, false),
                  ItemSetting(L"四码唯一时自动上屏",

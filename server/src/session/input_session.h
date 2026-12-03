@@ -38,6 +38,7 @@ class IInputSession
     // 只判断还能不能展开首字母候选，不改候选；候选窗据此决定满页末页的下一页箭头。
     virtual bool can_expand_initial_candidates() const = 0;
     virtual bool expand_initial_candidates() = 0;
+    virtual std::string wubi_full_code(const std::string &) { return {}; }
     virtual std::string get_helpcode_annotation(const std::string &word, bool uppercase_all) const = 0;
     virtual std::optional<WordItem> find_candidate(const std::string &, const std::string &)
     {

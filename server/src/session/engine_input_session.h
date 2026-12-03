@@ -1,6 +1,7 @@
 #pragma once
 
 #include "input_session.h"
+#include "wubi_full_code_index.h"
 #include "engine/common/helpcode_utils.h"
 #include "engine/core/input_session.h"
 
@@ -31,6 +32,7 @@ class EngineInputSession : public IInputSession
 
     void reset_state() override;
     void reset_cache() override;
+    std::string wubi_full_code(const std::string &word) override;
     void reset_sentence_cache() override;
 
     const std::vector<WordItem> &get_candidates() const override;
@@ -90,6 +92,7 @@ class EngineInputSession : public IInputSession
   private:
     void ApplyConfiguration();
     const metasequoia::RuntimePaths paths_;
+    WubiFullCodeIndex wubi_codes_;
     metasequoia::InputSession session_;
     std::string helpcode_schema_;
     HelpcodeUtils::SharedKeymap helpcode_keymap_;

@@ -192,8 +192,16 @@ void EngineInputSession::reset_state()
     return session_.reset_state();
 }
 
+std::string EngineInputSession::wubi_full_code(const std::string &word)
+{
+    if (!wubi_codes_.loaded())
+        wubi_codes_.load(metasequoia::path_to_utf8(paths_.dictionary(metasequoia::assets::main_dictionary)));
+    return wubi_codes_.lookup(word);
+}
+
 void EngineInputSession::reset_cache()
 {
+    wubi_codes_ = {};
     return session_.reset_cache();
 }
 

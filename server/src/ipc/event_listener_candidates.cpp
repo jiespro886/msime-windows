@@ -286,6 +286,8 @@ std::string BuildCurrentCandidatePage()
     // U 模式（部件拆字反查）：候选上反显该字的注音。annotation 在这个模式下专属注音，辅助码
     // 提示不在该模式出现（候选来源是 Generated，本来也不走辅助码的整句规则）。
     const bool radical_mode = IsRadicalCandidateListActive();
+    const bool show_wubi_codes = current_scheme == SchemeType::Wubi && !translation_page && !radical_mode &&
+                                 !IsCandidateSubPageActive() && GetConfiguredWubiShowFullCode();
 
     // 组页时读一次徽标配置，循环内不再逐条查
     const bool show_fixed_badge = GetConfiguredCandidateFixedBadge();
@@ -338,6 +340,12 @@ std::string BuildCurrentCandidatePage()
             {
                 view.annotation = " " + annotation;
             }
+        }
+        else if (show_wubi_codes)
+        {
+            const auto code = g_inputSession->wubi_full_code(item.word);
+            if (!code.empty())
+                view.annotation = " (" + code + ")";
         }
         else if (item.source == CandidateSource::Generated && show_helpcodes)
         {

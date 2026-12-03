@@ -271,6 +271,19 @@ bool SetConfiguredWubiZMode(const std::string &mode)
     return true;
 }
 
+bool GetConfiguredWubiShowFullCode()
+{
+    return g_wubi_show_full_code;
+}
+
+bool SetConfiguredWubiShowFullCode(bool enabled)
+{
+    if (!WriteConfiguredValue("input", "wubi_show_full_code", enabled ? "true" : "false"))
+        return false;
+    g_wubi_show_full_code = enabled;
+    return true;
+}
+
 bool GetConfiguredWubiMixedPinyin()
 {
     return g_wubi_mixed_pinyin;
