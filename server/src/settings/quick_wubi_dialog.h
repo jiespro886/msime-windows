@@ -1,0 +1,7 @@
+#pragma once
+
+#define IDD_QUICK_WUBI 4210
+#define IDC_QW_WORD 4211
+#define IDC_QW_CODE 4212
+#define IDC_QW_STATUS 4213
+#define IDC_QW_CANDIDATES 4214

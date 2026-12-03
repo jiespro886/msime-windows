@@ -16,6 +16,7 @@
 #include "settings/profile_icon.h"
 #include "settings/input_method_install.h"
 #include "settings/dictionary_manager.h"
+#include "settings/quick_wubi_dialog.h"
 #include "engine/contracts/wubi_quick_word_win.h"
 #include "engine/contracts/wubi_sentence_store_win.h"
 #include "settings/native/native_settings_window.h"
@@ -2552,6 +2553,41 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_pa
     }
     return DefWindowProcW(hwnd, message, w_param, l_param);
 }
+INT_PTR CALLBACK QuickWubiDialog(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
+{
+    if (message == WM_INITDIALOG)
+    {
+        const auto &preview = *reinterpret_cast<const SettingsDictionary::QuickWubiPreview *>(lparam);
+        SetDlgItemTextW(hwnd, IDC_QW_WORD, string_to_wstring(preview.word).c_str());
+        SetDlgItemTextW(hwnd, IDC_QW_CODE, string_to_wstring(preview.code).c_str());
+        std::wstring status = preview.exists ? L"已在词库中，不会重复加入。" : L"";
+        status += preview.collisions.empty() ? L"无重码" :
+            L"同编码的其他候选：" + std::to_wstring(preview.collisions.size()) + L" 个";
+        SetDlgItemTextW(hwnd, IDC_QW_STATUS, status.c_str());
+        std::wstring candidates;
+        for (const auto &word : preview.collisions)
+        {
+            if (!candidates.empty()) candidates += L"、";
+            candidates += string_to_wstring(word);
+        }
+        SetDlgItemTextW(hwnd, IDC_QW_CANDIDATES, candidates.c_str());
+        if (preview.collisions.empty()) ShowWindow(GetDlgItem(hwnd, IDC_QW_CANDIDATES), SW_HIDE);
+        if (preview.exists)
+        {
+            SetDlgItemTextW(hwnd, IDOK, L"关闭");
+            ShowWindow(GetDlgItem(hwnd, IDCANCEL), SW_HIDE);
+        }
+        SetForegroundWindow(hwnd);
+        SetFocus(GetDlgItem(hwnd, IDOK));
+        return FALSE;
+    }
+    if (message == WM_CLOSE || (message == WM_COMMAND && (LOWORD(wparam) == IDCANCEL || LOWORD(wparam) == IDOK)))
+    {
+        EndDialog(hwnd, message == WM_CLOSE ? IDCANCEL : LOWORD(wparam));
+        return TRUE;
+    }
+    return FALSE;
+}
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_command)
@@ -2575,7 +2611,24 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
         DWORD n = GetEnvironmentVariableW(WubiQuickWord::Payload, word, ARRAYSIZE(word));
         SetEnvironmentVariableW(WubiQuickWord::Payload, nullptr);
         if (!WubiQuickWord::Valid(word, n)) return 1;
-        auto message = string_to_wstring(SettingsDictionary::AddQuickWubiWord(wstring_to_string(word)));
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        HWND source = GetForegroundWindow();
+        SettingsDictionary::QuickWubiPreview preview;
+        std::string error;
+        if (!SettingsDictionary::PreviewQuickWubiWord(wstring_to_string(word), preview, error))
+        {
+            MessageBoxW(source, string_to_wstring(error).c_str(), L"无法预览五笔词条", MB_OK | MB_ICONWARNING);
+            return 1;
+        }
+        const auto choice = DialogBoxParamW(instance, MAKEINTRESOURCEW(IDD_QUICK_WUBI), source, QuickWubiDialog,
+                                            reinterpret_cast<LPARAM>(&preview));
+        if (choice == -1)
+        {
+            MessageBoxW(source, L"无法显示确认窗口，未写入词库。", L"加入五笔词库", MB_OK | MB_ICONERROR);
+            return 1;
+        }
+        if (choice != IDOK || preview.exists) return 0;
+        auto message = string_to_wstring(SettingsDictionary::AddQuickWubiWord(preview));
         POINT pt{};
         GetCursorPos(&pt);
         MONITORINFO mi{sizeof(mi)};

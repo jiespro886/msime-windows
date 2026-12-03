@@ -195,11 +195,11 @@ bool IsAsciiWord(const std::string &value)
     });
 }
 
-Db OpenDatabase(const std::string &name, std::string &error)
+Db OpenDatabase(const std::string &name, std::string &error, int access = SQLITE_OPEN_READWRITE)
 {
     sqlite3 *raw = nullptr;
     const std::string path = CommonUtils::get_ime_data_path() + "\\" + name;
-    if (sqlite3_open_v2(path.c_str(), &raw, SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX, nullptr) != SQLITE_OK)
+    if (sqlite3_open_v2(path.c_str(), &raw, access | SQLITE_OPEN_FULLMUTEX, nullptr) != SQLITE_OK)
     {
         error = raw ? sqlite3_errmsg(raw) : "无法打开数据库";
         if (raw)
@@ -1856,16 +1856,54 @@ json::object HandleQuickPhrase(const json::object &request)
 }
 } // namespace
 
-std::string AddQuickWubiWord(const std::string &word)
+bool PreviewQuickWubiWord(const std::string &word, QuickWubiPreview &preview, std::string &error)
 {
+    preview = {};
+    preview.word = word;
     if (word.size() > 128 || !IsPureHanPhrase(word, IsWubiComposableHan))
-        return "仅支持汉字词组";
+    {
+        error = "仅支持汉字词组";
+        return false;
+    }
+    Db db = OpenDatabase("msime.db", error, SQLITE_OPEN_READONLY);
+    Validation::WubiCharCodes codes;
+    if (!db || !LoadWubiCharCodes(db.get(), codes, error))
+    {
+        error = "读取五笔词库失败：" + error;
+        return false;
+    }
+    preview.code = Validation::ComposeWubiPhraseCode(word, codes);
+    if (preview.code.empty())
+    {
+        error = "词内有字缺少五笔编码";
+        return false;
+    }
+    auto stmt = Prepare(db.get(), "SELECT value FROM wubi86 WHERE key=?1 GROUP BY value "
+                                  "ORDER BY MAX(weight) DESC,value", error);
+    if (stmt && BindText(stmt.get(), 1, preview.code))
+    {
+        int rc;
+        while ((rc = sqlite3_step(stmt.get())) == SQLITE_ROW)
+        {
+            const auto *raw = sqlite3_column_text(stmt.get(), 0);
+            if (!raw) continue;
+            std::string candidate(reinterpret_cast<const char *>(raw));
+            if (candidate == word) preview.exists = true;
+            else preview.collisions.push_back(candidate);
+        }
+        if (rc == SQLITE_DONE) return true;
+    }
+    error = std::string("查询重码失败：") + sqlite3_errmsg(db.get());
+    return false;
+}
+
+std::string AddQuickWubiWord(const QuickWubiPreview &preview)
+{
+    const auto &word = preview.word;
+    const auto &code = preview.code;
     std::string error;
     Db db = OpenDatabase("msime.db", error);
-    Validation::WubiCharCodes codes;
-    if (!db || !LoadWubiCharCodes(db.get(), codes, error)) return "读取五笔词库失败";
-    const auto code = Validation::ComposeWubiPhraseCode(word, codes);
-    if (code.empty()) return "词内有字缺少五笔编码";
+    if (!db) return "打开五笔词库失败：" + error;
     const auto label = word + " (" + code + ")";
     if (sqlite3_exec(db.get(), "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) != SQLITE_OK)
         return "词库正忙，请重试";

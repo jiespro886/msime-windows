@@ -756,6 +756,7 @@ add_executable(${SETTINGS_EXECUTABLE_NAME} WIN32
     "./src/utils/network_proxy.cpp"
     "./src/utils/network_proxy.h"
     "./src/resource/resource.rc"
+    "./src/settings/quick_wubi_dialog.rc"
 )
 target_include_directories(${SETTINGS_EXECUTABLE_NAME}
     PRIVATE
