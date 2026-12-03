@@ -2588,7 +2588,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
             nullptr, nullptr, instance, nullptr);
         if (!toast) return 1;
         ShowWindow(toast, SW_SHOWNOACTIVATE);
-        if (SetTimer(toast, 1, 3000, nullptr))
+        if (SetTimer(toast, 1, 5000, nullptr))
         {
             MSG msg{};
             while (GetMessageW(&msg, nullptr, 0, 0) > 0 && msg.message != WM_TIMER) DispatchMessageW(&msg);

@@ -59,6 +59,7 @@ const DWORD WM_ApplyCapsLockEdge = WM_USER + 32;
 // Worker CancelComposition: drop the composition without committing, as Esc does.
 const DWORD WM_CancelServerComposition = WM_USER + 33;
 const DWORD WM_AcceptLocalWubiHint = WM_USER + 34;
+const DWORD WM_QuickWubiFailure = WM_USER + 35;
 constexpr ULONG_PTR SMART_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535050u;
 constexpr ULONG_PTR PAIRED_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535051u;
 // Synthetic input that this tip generates carries a marker meaning "this tip
@@ -938,7 +939,9 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     void _RequestLocalWubiHint(UINT_PTR token);
     bool _HabitAllowed(TfEditCookie ec, ITfContext *ctx, bool sentence = false);
     bool _HabitSensitive(TfEditCookie ec, ITfContext *ctx);
-    bool _QuickWubiKey(ITfContext *ctx, WPARAM key, LPARAM flags, bool apply);
+    bool _QuickWubiKey(ITfContext *ctx, WPARAM key, LPARAM flags, bool apply, bool preserved = false);
+    TF_PRESERVEDKEY _quickWubiPreserved{};
+    void _SyncQuickWubiPreserved(bool enable);
     bool _LaunchQuickWubiWord(const std::wstring &word);
     HKEY _themeRegKey;
     HANDLE _themeRegEvent;

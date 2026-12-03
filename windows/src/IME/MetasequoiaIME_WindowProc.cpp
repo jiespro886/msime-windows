@@ -239,6 +239,11 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
     case WM_AcceptLocalWubiHint:
         pIME->_RequestLocalWubiHint(wParam);
         return 0;
+    case WM_QuickWubiFailure:
+        MessageBoxW(GetFocus(), wParam == 1 ? L"请只选中 2 到 32 个汉字，不要带空格或换行。" :
+                    wParam == 2 ? L"当前编辑器未能提供完整选区，词库没有改变。" :
+                    L"无法启动造词助手，词库没有改变。", L"五笔造词", MB_OK | MB_ICONINFORMATION);
+        return 0;
     case WM_BareShiftRelease:
         pIME->_HandleHookedBareShiftRelease(static_cast<UINT>(wParam));
         return 0;

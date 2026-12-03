@@ -19,6 +19,11 @@ add_executable(test_wubi_habits wubi_habits.cpp)
 target_compile_features(test_wubi_habits PRIVATE cxx_std_17)
 add_test(NAME wubi_habits COMMAND test_wubi_habits)
 
+add_executable(test_quick_word_edit quick_word_edit.cpp)
+target_compile_features(test_quick_word_edit PRIVATE cxx_std_17)
+target_link_libraries(test_quick_word_edit PRIVATE user32)
+add_test(NAME quick_word_edit COMMAND test_quick_word_edit)
+
 add_executable(test_client_fallback client_fallback.cpp)
 target_include_directories(test_client_fallback PRIVATE ../src)
 target_compile_features(test_client_fallback PRIVATE cxx_std_17)

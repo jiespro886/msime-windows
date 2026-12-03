@@ -29,6 +29,7 @@
 #include "../../../engine/contracts/dictionary_lookup_keys.h"
 #include "KeyEventSinkInternal.h"
 #include "../../../engine/contracts/wubi_quick_word.h"
+#include "QuickWordNativeEdit.h"
 #include "VimMode.h"
 
 using namespace key_event_sink_detail;
@@ -823,13 +824,36 @@ Exit:
 // Called by the system whenever this service gets the keystroke device focus.
 //----------------------------------------------------------------------------
 
-bool CMetasequoiaIME::_QuickWubiKey(ITfContext *ctx, WPARAM key, LPARAM flags, bool apply)
+static constexpr GUID kQuickWubiPreserved = {0x28df1c34, 0x9f94, 0x4de7, {0xbf,0x23,0x68,0x55,0x6b,0x17,0x2a,0x81}};
+
+void CMetasequoiaIME::_SyncQuickWubiPreserved(bool enable)
 {
-    if (!(GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000) ||
-        (GetKeyState(VK_LWIN) & 0x8000) || (GetKeyState(VK_RWIN) & 0x8000)) return false;
-    const unsigned mods = FanyImeKeyChord::Control | ((GetKeyState(VK_SHIFT) & 0x8000) ? FanyImeKeyChord::Shift : 0);
+    auto binding = enable ? FanyUtils::ReadConfiguredSwitchLanguageHotkeys().quick_wubi_chord : FanyImeKeyChord::Binding{};
+    TF_PRESERVEDKEY desired{};
+    if (binding.key)
+    {
+        desired.uVKey = binding.key;
+        desired.uModifiers = TF_MOD_CONTROL | ((binding.modifiers & FanyImeKeyChord::Shift) ? TF_MOD_SHIFT : 0);
+    }
+    if (_quickWubiPreserved.uVKey == desired.uVKey && _quickWubiPreserved.uModifiers == desired.uModifiers) return;
+    ITfKeystrokeMgr *mgr = nullptr;
+    if (!_pThreadMgr || FAILED(_pThreadMgr->QueryInterface(IID_PPV_ARGS(&mgr)))) return;
+    if (_quickWubiPreserved.uVKey) mgr->UnpreserveKey(kQuickWubiPreserved, &_quickWubiPreserved);
+    _quickWubiPreserved = {};
+    constexpr wchar_t label[] = L"选中文本造词";
+    if (desired.uVKey && mgr->PreserveKey(_tfClientId,kQuickWubiPreserved,&desired,label,ARRAYSIZE(label)-1) == S_OK)
+        _quickWubiPreserved = desired;
+    mgr->Release();
+}
+
+bool CMetasequoiaIME::_QuickWubiKey(ITfContext *ctx, WPARAM key, LPARAM flags, bool apply, bool preserved)
+{
+    if (!preserved && (!(GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000) ||
+        (GetKeyState(VK_LWIN) & 0x8000) || (GetKeyState(VK_RWIN) & 0x8000))) return false;
+    const bool shift = preserved ? (_quickWubiPreserved.uModifiers & TF_MOD_SHIFT) != 0 : (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+    const unsigned mods = FanyImeKeyChord::Control | (shift ? FanyImeKeyChord::Shift : 0);
     if (!FanyUtils::ReadConfiguredSwitchLanguageHotkeys().quick_wubi_chord.Matches(static_cast<unsigned>(key), mods) ||
-        _IsKeyboardDisabled() || _IsCompositionActiveForKeyGuard() || _HasDeferredKeyBarrier() ||
+        _IsCompositionActiveForKeyGuard() || _HasDeferredKeyBarrier() ||
         _candidateMode != CANDIDATE_NONE) return false;
     HWND focus = GetFocus();
     DWORD pid = 0;
@@ -840,14 +864,31 @@ bool CMetasequoiaIME::_QuickWubiKey(ITfContext *ctx, WPARAM key, LPARAM flags, b
     if ((!_wcsicmp(cls, L"Edit") || !_wcsnicmp(cls, L"RichEdit", 8)) &&
         (GetWindowLongPtrW(focus, GWL_STYLE) & ES_PASSWORD)) return false;
     std::wstring word;
-    auto *session = new (std::nothrow) QuickWordSelection(this, ctx, word);
-    if (!session) return false;
-    HRESULT result = E_FAIL;
-    const auto request = ctx->RequestEditSession(_tfClientId, session, TF_ES_SYNC | TF_ES_READ, &result);
-    session->Release();
-    if (FAILED(request) || result != S_OK || word.empty()) return false;
+    const auto native = QuickWordNativeEdit::Read(focus, word);
+    if (native == QuickWordNativeEdit::Result::Empty) return false;
+    if (native == QuickWordNativeEdit::Result::Invalid || native == QuickWordNativeEdit::Result::Unavailable)
+    {
+        if (apply && !IsAutoRepeat(flags)) PostMessageW(_msgWndHandle, WM_QuickWubiFailure, native == QuickWordNativeEdit::Result::Invalid ? 1 : 2, 0);
+        return false;
+    }
+    if (native == QuickWordNativeEdit::Result::NotApplicable)
+    {
+        if (!ctx || _IsKeyboardDisabled()) return false;
+        auto *session = new (std::nothrow) QuickWordSelection(this, ctx, word);
+        if (!session) return false;
+        HRESULT result = E_FAIL;
+        const auto request = ctx->RequestEditSession(_tfClientId, session, TF_ES_SYNC | TF_ES_READ, &result);
+        session->Release();
+        if (FAILED(request) || result != S_OK || word.empty())
+        {
+            if (apply && !IsAutoRepeat(flags) && (FAILED(request) || FAILED(result)))
+                PostMessageW(_msgWndHandle, WM_QuickWubiFailure, 2, 0);
+            return false;
+        }
+    }
     _TrackModifierHotkeyArming(key, flags, false);
-    if (apply && !IsAutoRepeat(flags) && !_LaunchQuickWubiWord(word)) MessageBeep(MB_ICONWARNING);
+    if (apply && !IsAutoRepeat(flags) && !_LaunchQuickWubiWord(word))
+        PostMessageW(_msgWndHandle, WM_QuickWubiFailure, 3, 0);
     return true;
 }
 
@@ -858,6 +899,7 @@ bool CMetasequoiaIME::_HabitSensitive(TfEditCookie ec, ITfContext *ctx)
 
 STDAPI CMetasequoiaIME::OnSetFocus(BOOL fForeground)
 {
+    _SyncQuickWubiPreserved(fForeground != FALSE);
     if (!fForeground) _ResetHabits();
     // Activation can precede keystroke focus (Notepad TIP reload). TSF need
     // not send another document-focus callback before delivering keys. A
@@ -1871,14 +1913,18 @@ STDAPI CMetasequoiaIME::OnKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lPar
 
 STDAPI CMetasequoiaIME::OnPreservedKey(ITfContext *pContext, REFGUID rguid, BOOL *pIsEaten)
 {
-    if (pContext == nullptr || pIsEaten == nullptr)
+    if (pIsEaten == nullptr)
     {
         return E_INVALIDARG;
     }
     // No TSF PreserveKey registrations remain for input-mode shortcuts.
     // Shift/Ctrl/Ctrl+Alt+Space/Ctrl+Shift+Space/Ctrl+./Ctrl+Shift+E are all
     // handled from ITfKeyEventSink.
-    UNREFERENCED_PARAMETER(rguid);
+    if (IsEqualGUID(rguid, kQuickWubiPreserved) && _quickWubiPreserved.uVKey)
+    {
+        *pIsEaten = _QuickWubiKey(pContext, _quickWubiPreserved.uVKey, 0, true, true);
+        return S_OK;
+    }
     *pIsEaten = FALSE;
     return S_OK;
 }
@@ -1947,6 +1993,7 @@ BOOL CMetasequoiaIME::_InitKeyEventSink()
     }
 
     hr = pKeystrokeMgr->AdviseKeyEventSink(_tfClientId, (ITfKeyEventSink *)this, TRUE);
+    if (hr == S_OK) _SyncQuickWubiPreserved(true);
 
     pKeystrokeMgr->Release();
 
@@ -1962,6 +2009,7 @@ BOOL CMetasequoiaIME::_InitKeyEventSink()
 
 void CMetasequoiaIME::_UninitKeyEventSink()
 {
+    _SyncQuickWubiPreserved(false);
     ITfKeystrokeMgr *pKeystrokeMgr = nullptr;
 
     if (FAILED(_pThreadMgr->QueryInterface(IID_ITfKeystrokeMgr, (void **)&pKeystrokeMgr)))
