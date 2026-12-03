@@ -16,7 +16,7 @@ TEST_CASE(WubiFullCodeIsIndependentOfTypedPrefix)
     REQUIRE_EQ(index.lookup("拍"), "rrg");
     REQUIRE_EQ(index.lookup("跑"), "khqn");
     REQUIRE_EQ(index.lookup("怕"), "nrg");
-    REQUIRE(index.lookup("词组").empty());
+    REQUIRE_EQ(index.lookup("词组"), "abcd");
     REQUIRE(index.lookup("无").empty());
     index.load(static_cast<sqlite3 *>(nullptr));
     REQUIRE(index.lookup("跑").empty());

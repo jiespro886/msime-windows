@@ -288,6 +288,9 @@ std::string BuildCurrentCandidatePage()
     const bool radical_mode = IsRadicalCandidateListActive();
     const bool show_wubi_codes = current_scheme == SchemeType::Wubi && !translation_page && !radical_mode &&
                                  !IsCandidateSubPageActive() && GetConfiguredWubiShowFullCode();
+    const auto &typed = g_inputSession->get_pinyin_sequence();
+    const bool wildcard = show_wubi_codes && GetConfiguredWubiZMode() == "wildcard" &&
+                          typed.find('z') != std::string::npos;
 
     // 组页时读一次徽标配置，循环内不再逐条查
     const bool show_fixed_badge = GetConfiguredCandidateFixedBadge();
@@ -343,7 +346,12 @@ std::string BuildCurrentCandidatePage()
         }
         else if (show_wubi_codes)
         {
-            const auto code = g_inputSession->wubi_full_code(item.word);
+            // A word may have several codes. For a wildcard hit show the row
+            // that actually matched, not a different code from reverse lookup.
+            const auto code = wildcard && item.scheme == SchemeType::Wubi && item.source == CandidateSource::Database &&
+                                      item.pinyin.find_first_not_of("abcdefghijklmnopqrstuvwxy") == std::string::npos
+                                  ? item.pinyin
+                                  : g_inputSession->wubi_full_code(item.word);
             if (!code.empty())
                 view.annotation = " (" + code + ")";
         }

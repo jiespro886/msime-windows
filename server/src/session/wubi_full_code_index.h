@@ -25,7 +25,7 @@ class WubiFullCodeIndex
         attempted_ = true;
         codes_.clear();
         sqlite3_stmt *raw = nullptr;
-        constexpr auto query = "SELECT value,key FROM wubi86 WHERE length(value)=1 AND length(key) BETWEEN 1 AND 4 "
+        constexpr auto query = "SELECT value,key FROM wubi86 WHERE length(value)>0 AND length(key) BETWEEN 1 AND 4 "
                                "AND key NOT GLOB '*[^a-z]*'";
         if (!db || sqlite3_prepare_v2(db, query, -1, &raw, nullptr) != SQLITE_OK)
             return;

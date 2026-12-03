@@ -557,14 +557,20 @@ void ImeSession::refresh_candidates()
         return;
     }
 
-    // 通配与混输同时开启时，含 z 的编码既可能是通配猜码也可能是拼音拼写（zi、zai、zhong）。
-    // 通配查询按权重返回整页无关码行，放在前面会把拼音的正解挤到后几页，所以这种组合里拼音
-    // 在前、通配结果在后；同词只留拼音那份。
     std::vector<WordItem> leading = std::move(state_.candidates);
     std::vector<WordItem> trailing = std::move(pinyin_candidates);
-    if (state_.request.wubi_z_wildcard)
+    // Keep the best short z-initial pinyin candidate (zi, zu, ...) but do
+    // not bury the wildcard matches behind an entire page of pinyin guesses.
+    if (state_.request.wubi_z_wildcard && state_.request.normalized_input.front() == 'z' &&
+        state_.request.normalized_input.size() < 4)
     {
-        std::swap(leading, trailing);
+        const auto &first = trailing.front();
+        const auto duplicate = std::find_if(leading.begin(), leading.end(),
+                                            [&](const WordItem &item) { return item.word == first.word; });
+        if (duplicate != leading.end())
+            std::rotate(leading.begin(), duplicate, duplicate + 1);
+        else
+            leading.insert(leading.begin(), first);
     }
 
     std::unordered_set<std::string> seen_words;

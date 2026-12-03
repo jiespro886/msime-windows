@@ -358,6 +358,11 @@ int main()
                     "Wildcard rows were ranked ahead of the pinyin spelling in mixed input.");
             require(std::find(both_candidates.begin(), both_candidates.end(), "乐") != both_candidates.end(),
                     "Mixed input dropped the wildcard rows instead of ranking them after pinyin.");
+            InputSession middle(SchemeType::Wubi, GetXiaoheShuangpinProfile(), paths_for(resources, root, next()));
+            middle.set_wubi_input_options(WubiInputOptions{true, true});
+            const auto middle_candidates = type(middle, "wz");
+            require(std::find(middle_candidates.begin(), middle_candidates.end(), "你好") != middle_candidates.end(),
+                    "Mixed input lost the phrase matching wq through wz.");
         }
 
         // A pinyin word pinned under the pinyin context is pulled back in by include_missing; when the
