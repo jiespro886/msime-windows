@@ -825,11 +825,12 @@ Exit:
 
 bool CMetasequoiaIME::_QuickWubiKey(ITfContext *ctx, WPARAM key, LPARAM flags, bool apply)
 {
-    if (key < VK_F1 || key > VK_F12 || key != FanyUtils::ReadConfiguredSwitchLanguageHotkeys().quick_wubi_vk ||
-        IsAutoRepeat(flags) || _IsKeyboardDisabled() || _IsCompositionActiveForKeyGuard() || _HasDeferredKeyBarrier() ||
+    if (!(GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000) ||
+        (GetKeyState(VK_LWIN) & 0x8000) || (GetKeyState(VK_RWIN) & 0x8000)) return false;
+    const unsigned mods = FanyImeKeyChord::Control | ((GetKeyState(VK_SHIFT) & 0x8000) ? FanyImeKeyChord::Shift : 0);
+    if (!FanyUtils::ReadConfiguredSwitchLanguageHotkeys().quick_wubi_chord.Matches(static_cast<unsigned>(key), mods) ||
+        _IsKeyboardDisabled() || _IsCompositionActiveForKeyGuard() || _HasDeferredKeyBarrier() ||
         _candidateMode != CANDIDATE_NONE) return false;
-    for (auto mod : {VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN})
-        if (GetKeyState(mod) & 0x8000) return false;
     HWND focus = GetFocus();
     DWORD pid = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
@@ -845,7 +846,8 @@ bool CMetasequoiaIME::_QuickWubiKey(ITfContext *ctx, WPARAM key, LPARAM flags, b
     const auto request = ctx->RequestEditSession(_tfClientId, session, TF_ES_SYNC | TF_ES_READ, &result);
     session->Release();
     if (FAILED(request) || result != S_OK || word.empty()) return false;
-    if (apply && !_LaunchQuickWubiWord(word)) MessageBeep(MB_ICONWARNING);
+    _TrackModifierHotkeyArming(key, flags, false);
+    if (apply && !IsAutoRepeat(flags) && !_LaunchQuickWubiWord(word)) MessageBeep(MB_ICONWARNING);
     return true;
 }
 

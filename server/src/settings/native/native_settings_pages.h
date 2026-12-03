@@ -113,6 +113,7 @@ VisualPtr BuildAppearancePage(PageContext &context);
 VisualPtr BuildInputPage(PageContext &context);
 VisualPtr BuildHelpcodePage(PageContext &context);
 VisualPtr BuildShortcutPage(PageContext &context);
+VisualPtr BuildWubiWordRecorder(PageContext &context);
 VisualPtr BuildDictionaryPage(PageContext &context);
 VisualPtr BuildSkinPage(PageContext &context);
 VisualPtr BuildVoicePage(PageContext &context);

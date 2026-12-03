@@ -9,6 +9,7 @@
 #include "engine/common/helpcode_utils.h"
 #include "engine/contracts/direct_helpcode.h"
 #include "engine/contracts/wubi_app_policy.h"
+#include "engine/contracts/wubi_word_shortcut.h"
 #include "engine/contracts/input_state_shortcuts.h"
 #include "engine/contracts/mid_sentence_helpcode.h"
 #include "engine/core/data_path.h"
@@ -314,7 +315,13 @@ bool SetWubiLearningApps(const std::string &value)
 }
 bool SetQuickWubiKey(const std::string &value)
 {
-    if ((!WubiAppPolicy::FunctionKey(value) && value != "off") || !WriteConfiguredValue("input", "quick_wubi_key", EscapeTomlBasicString(value))) return false;
+    if (value != "off")
+    {
+        if (!WubiWordShortcut::Parse(value).key) return false;
+        for (auto binding : InputStateShortcutViews(g_input_state_shortcuts))
+            if (binding == value) return false;
+    }
+    if (!WriteConfiguredValue("input", "quick_wubi_key", EscapeTomlBasicString(value))) return false;
     g_quick_wubi_key = value;
     return true;
 }

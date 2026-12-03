@@ -29,13 +29,4 @@ inline bool Check(std::string_view list, std::string_view app, bool validateOnly
         list.remove_prefix(pos + 1);
     }
 }
-inline unsigned FunctionKey(std::string_view key)
-{
-    for (unsigned n = 1; n <= 12; ++n)
-    {
-        char label[4] = {'F', char(n < 10 ? '0'+n : '1'), char(n < 10 ? 0 : '0'+n-10), 0};
-        if (key == label) return n;
-    }
-    return 0;
-}
 }

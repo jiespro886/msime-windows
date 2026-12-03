@@ -1676,10 +1676,7 @@ VisualPtr BuildInputPage(PageContext &context)
         settings.minWidth = 110.0f;
         settings.menuMinWidth = 110.0f;
         auto scheme = BindDropdown(context, "input.wubi_schema", Options({{"wubi86", L"86 五笔"}}), settings);
-        auto key = BindDropdown(context, "input.quick_wubi_key", Options({
-            {"off", L"未绑定"}, {"F1", L"F1"}, {"F2", L"F2"}, {"F3", L"F3"}, {"F4", L"F4"},
-            {"F5", L"F5"}, {"F6", L"F6"}, {"F7", L"F7"}, {"F8", L"F8"}, {"F9", L"F9"},
-            {"F10", L"F10"}, {"F11", L"F11"}, {"F12", L"F12"}}), settings);
+        auto key = BuildWubiWordRecorder(context);
         auto apps = std::make_shared<ApiField>(L"允许学习的应用（分号分隔）", L"notepad.exe; WINWORD.EXE", false, false);
         apps->SetOnCommit([model](const std::wstring &text) { model->Update("input.wubi_learning_apps", Narrow(text)); });
         std::weak_ptr<ApiField> weakApps = apps;

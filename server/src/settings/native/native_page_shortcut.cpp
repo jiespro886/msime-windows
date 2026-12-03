@@ -1,4 +1,5 @@
 #include "settings/native/native_settings_pages.h"
+#include "engine/contracts/wubi_word_shortcut.h"
 
 #include "msimeui/DeviceResources.h"
 #include "msimeui/Window.h"
@@ -1010,6 +1011,65 @@ bool ParseMetadata(const Json &value, ShortcutMetadata &out)
     return true;
 }
 } // namespace
+
+VisualPtr BuildWubiWordRecorder(PageContext &context)
+{
+    auto *model = &context.model;
+    auto *host = &context.host;
+    auto button = std::make_shared<RecordButton>(L"未绑定");
+    auto clear = std::make_shared<ActionButton>(L"清空");
+    auto row = std::make_shared<Row>(6.0f);
+    row->Add(button);
+    row->Add(clear);
+    std::weak_ptr<RecordButton> weak = button;
+    auto recording = std::make_shared<bool>(false);
+    auto refresh = [weak, recording, model] {
+        if (auto b = weak.lock(); b && !*recording)
+        {
+            auto raw = model->GetString("input.quick_wubi_key");
+            auto chord = WubiWordShortcut::Parse(raw);
+            auto pos = raw.find_last_of('+');
+            auto name = raw.substr(pos == std::string::npos ? 0 : pos + 1);
+            if (name.rfind("Key", 0) == 0) name.erase(0, 3);
+            else if (name.rfind("Digit", 0) == 0) name.erase(0, 5);
+            b->SetText(chord.key ? Widen(raw.substr(0, pos + 1) + name) : L"未绑定");
+        }
+    };
+    context.OnConfig(refresh);
+    button->SetOnClick([weak, recording] {
+        *recording = true;
+        if (auto b = weak.lock()) b->SetText(L"请按组合键");
+    });
+    button->SetOnBlur([recording, refresh] { *recording = false; refresh(); });
+    button->SetOnKey([model, host, recording, refresh](WPARAM vk, LPARAM flags) {
+        if (!*recording) return false;
+        if (vk == VK_ESCAPE || vk == VK_TAB) { *recording = false; refresh(); return vk == VK_ESCAPE; }
+        if ((flags & (1L << 30)) || vk == VK_CONTROL || vk == VK_SHIFT) return true;
+        std::string code;
+        if (vk >= 'A' && vk <= 'Z') code = std::string("Key") + static_cast<char>(vk);
+        else if (vk >= '0' && vk <= '9') code = std::string("Digit") + static_cast<char>(vk);
+        else if (vk >= VK_F1 && vk <= VK_F12) code = "F" + std::to_string(vk - VK_F1 + 1);
+        else for (auto entry : FanyImeKeyChord::NamedKeys)
+            if (entry.key == vk) { code = std::string(entry.name); break; }
+        const std::string value = std::string("Ctrl+") + ((GetKeyState(VK_SHIFT) & 0x8000) ? "Shift+" : "") + code;
+        if (!(GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000) ||
+            (GetKeyState(VK_LWIN) & 0x8000) || (GetKeyState(VK_RWIN) & 0x8000) || !WubiWordShortcut::Parse(value).key)
+        {
+            host->ShowToast(L"请选择未占用的 Ctrl 或 Ctrl+Shift 组合键，例如 Ctrl+Shift+F8", false);
+            return true;
+        }
+        *recording = false;
+        refresh();
+        model->Update("input.quick_wubi_key", value);
+        return true;
+    });
+    clear->SetOnClick([model, recording, refresh] {
+        *recording = false;
+        refresh();
+        model->Update("input.quick_wubi_key", "off");
+    });
+    return row;
+}
 
 VisualPtr BuildShortcutPage(PageContext &context)
 {

@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <sqlite3.h>
 #include "engine/contracts/wubi_app_policy.h"
+#include "engine/contracts/wubi_word_shortcut.h"
 #include <stdlib.h>
 
 #include <filesystem>
@@ -744,8 +745,11 @@ TEST_CASE(WubiLearningRequiresExactExecutableConsent)
     REQUIRE(!WubiAppPolicy::Check("notepad.exe", "mynotepad.exe"));
     REQUIRE(!WubiAppPolicy::Check("notepad.exe;*.exe", "notepad.exe"));
     REQUIRE(!WubiAppPolicy::Check("C:\\Windows\\notepad.exe", "notepad.exe"));
-    REQUIRE_EQ(WubiAppPolicy::FunctionKey("F12"), 12u);
-    REQUIRE_EQ(WubiAppPolicy::FunctionKey("RightAlt"), 0u);
+    auto chord = WubiWordShortcut::Parse("Ctrl+Shift+F8");
+    REQUIRE(chord.Matches(0x77, FanyImeKeyChord::Control | FanyImeKeyChord::Shift));
+    REQUIRE(!chord.Matches(0x77, FanyImeKeyChord::Control));
+    for (const auto *value : {"F8", "RightAlt", "off", "Ctrl+KeyC", "Ctrl+F9"})
+        REQUIRE(!WubiWordShortcut::Parse(value).key);
 }
 
 TEST_CASE(HansImportIntoWubiWritesDerivedCodesAtTheWubiWeight)

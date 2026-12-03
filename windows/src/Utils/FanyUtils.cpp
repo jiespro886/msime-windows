@@ -9,6 +9,7 @@
 #include "Globals.h"
 #include "FanyUtils.h"
 #include "../../../engine/contracts/wubi_app_policy.h"
+#include "../../../engine/contracts/wubi_word_shortcut.h"
 #include "Ipc.h"
 #include "VimMode.h"
 #include <utf8cpp/utf8.h>
@@ -449,10 +450,7 @@ SwitchLanguageHotkeys ParseSwitchLanguageHotkeys(const std::filesystem::path &co
             if (key == "wubi_local_sentences") result.local_wubi_sentences = ParseTomlBool(value, false);
             if (key == "wubi_learning_apps") appAllowed = WubiAppPolicy::Check(value, wstring_to_string(GetCurrentProcessName()));
             if (key == "quick_wubi_key")
-            {
-                auto n = WubiAppPolicy::FunctionKey(value);
-                result.quick_wubi_vk = n ? VK_F1 + n - 1 : 0;
-            }
+                result.quick_wubi_chord = WubiWordShortcut::Parse(value);
             continue;
         }
         if (inDrDict)
@@ -522,7 +520,9 @@ SwitchLanguageHotkeys ParseSwitchLanguageHotkeys(const std::filesystem::path &co
     result.dr_dict_lookup_candidate = drDictEnabled && drDictCandidate;
     result.local_wubi_habits = wubi && chinese && localHabits && appAllowed;
     result.local_wubi_sentences = wubi && chinese && result.local_wubi_sentences && appAllowed;
-    if (!chinese || !wubi || !quickEnabled) result.quick_wubi_vk = 0;
+    if (!chinese || !wubi || !quickEnabled ||
+        static_cast<unsigned>(result.input_state.Match(result.quick_wubi_chord.key, result.quick_wubi_chord.modifiers)))
+        result.quick_wubi_chord = {};
     (void)sawCtrl;
     return result;
 }

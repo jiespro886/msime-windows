@@ -26,7 +26,7 @@ void RefreshPunctuationLockFromConfig();
 struct SwitchLanguageHotkeys
 {
     bool local_wubi_habits = false;
-    unsigned quick_wubi_vk = 0;
+    FanyImeKeyChord::Binding quick_wubi_chord;
     bool local_wubi_sentences = false;
     bool shift = true;
     bool ctrl = false;
