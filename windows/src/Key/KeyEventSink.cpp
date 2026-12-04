@@ -30,6 +30,7 @@
 #include "KeyEventSinkInternal.h"
 #include "../../../engine/contracts/wubi_quick_word.h"
 #include "QuickWordNativeEdit.h"
+#include "QuickWordRange.h"
 #include "VimMode.h"
 
 using namespace key_event_sink_detail;
@@ -150,32 +151,6 @@ bool SelectionHasSensitiveInputScope(_In_ ITfContext *context, TfEditCookie ec, 
     property->Release();
     return sensitive;
 }
-
-class QuickWordSelection final : public CEditSessionBase
-{
-  public:
-    QuickWordSelection(CMetasequoiaIME *ime, ITfContext *ctx, std::wstring &word)
-        : CEditSessionBase(ime, ctx), word_(word) {}
-    STDMETHODIMP DoEditSession(TfEditCookie ec) override
-    {
-        if (SelectionHasSensitiveInputScope(_pContext, ec, true)) return S_FALSE;
-        TF_SELECTION s{};
-        ULONG fetched = 0, count = 0;
-        wchar_t text[WubiQuickWord::MaxUnits + 1]{};
-        if (_pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &s, &fetched) != S_OK || !s.range) return S_FALSE;
-        // Advance only this returned range, never the document selection. TSF can
-        // return a partial run; do not silently add a prefix of a larger selection.
-        auto hr = s.range->GetText(ec, TF_TF_MOVESTART, text, ARRAYSIZE(text), &count);
-        BOOL empty = FALSE;
-        if (SUCCEEDED(hr)) hr = s.range->IsEmpty(ec, &empty);
-        s.range->Release();
-        if (fetched != 1 || FAILED(hr) || !empty || !WubiQuickWord::Valid(text, count)) return S_FALSE;
-        word_.assign(text, count);
-        return S_OK;
-    }
-  private:
-    std::wstring &word_;
-};
 
 class CSensitiveFieldEditSession : public CEditSessionBase
 {
@@ -828,6 +803,11 @@ static constexpr GUID kQuickWubiPreserved = {0x28df1c34, 0x9f94, 0x4de7, {0xbf,0
 
 void CMetasequoiaIME::_SyncQuickWubiPreserved(bool enable)
 {
+    if (!enable)
+    {
+        _quickWordFocus = nullptr;
+        _quickWordText.clear();
+    }
     auto binding = enable ? FanyUtils::ReadConfiguredSwitchLanguageHotkeys().quick_wubi_chord : FanyImeKeyChord::Binding{};
     TF_PRESERVEDKEY desired{};
     if (binding.key)
@@ -844,6 +824,75 @@ void CMetasequoiaIME::_SyncQuickWubiPreserved(bool enable)
     if (desired.uVKey && mgr->PreserveKey(_tfClientId,kQuickWubiPreserved,&desired,label,ARRAYSIZE(label)-1) == S_OK)
         _quickWubiPreserved = desired;
     mgr->Release();
+}
+
+class CMetasequoiaIME::QuickWordSelection final : public CEditSessionBase
+{
+  public:
+    QuickWordSelection(CMetasequoiaIME *ime, ITfContext *ctx, UINT ticket)
+        : CEditSessionBase(ime, ctx), ticket_(ticket) {}
+
+    STDMETHODIMP DoEditSession(TfEditCookie ec) override
+    {
+        if (!_pTextService->_QuickWubiCurrent(ticket_)) return S_OK;
+        ITfDocumentMgr *doc = nullptr;
+        ITfContext *top = nullptr;
+        if (_pTextService->_pThreadMgr->GetFocus(&doc) == S_OK && doc)
+            doc->GetTop(&top);
+        const bool current = top == _pContext;
+        if (top) top->Release();
+        if (doc) doc->Release();
+        QuickWordRange::Result result = QuickWordRange::Result::Unavailable;
+        std::wstring word;
+        if (current && !SelectionHasSensitiveInputScope(_pContext, ec, true))
+        {
+            TF_SELECTION selection{};
+            ULONG n = 0;
+            if (_pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &n) == S_OK &&
+                n == 1 && selection.range)
+                result = QuickWordRange::Read(selection.range, ec, word);
+            if (selection.range) selection.range->Release();
+        }
+        _pTextService->_PostQuickWubiResult(ticket_, result, std::move(word));
+        return S_OK;
+    }
+  private:
+    UINT ticket_;
+};
+
+bool CMetasequoiaIME::_QuickWubiCurrent(UINT ticket) const
+{
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    return ticket && ticket == _quickWordTicket && _quickWordFocus && _pThreadMgr && _msgWndHandle &&
+           _quickWordGeneration == _deferredKeyFocusGeneration && GetFocus() == _quickWordFocus &&
+           pid == GetCurrentProcessId();
+}
+
+void CMetasequoiaIME::_PostQuickWubiResult(UINT ticket, QuickWordRange::Result result, std::wstring word)
+{
+    if (!_QuickWubiCurrent(ticket)) return;
+    _quickWordText = std::move(word);
+    if (!PostMessageW(_msgWndHandle, WM_QuickWubiResult, ticket, static_cast<LPARAM>(result)))
+        _quickWordText.clear();
+}
+
+void CMetasequoiaIME::_ShowQuickWubiResult(UINT ticket, QuickWordRange::Result result)
+{
+    if (ticket != _quickWordTicket) return;
+    std::wstring word;
+    word.swap(_quickWordText);
+    if (!_QuickWubiCurrent(ticket)) return;
+    if (result == QuickWordRange::Result::Selected)
+    {
+        if (_LaunchQuickWubiWord(word)) return;
+        result = QuickWordRange::Result::LaunchFailed;
+    }
+    const auto text = result == QuickWordRange::Result::Empty ? L"未检测到选中文字。请先选中要加入的词。" :
+                      result == QuickWordRange::Result::Invalid ? L"请只选中 2 到 32 个汉字，不要带空格或换行。" :
+                      result == QuickWordRange::Result::LaunchFailed ? L"无法启动造词助手，词库没有改变。" :
+                      L"当前输入框不支持读取选区，或选区受保护。词库没有改变。";
+    MessageBoxW(_quickWordFocus, text, L"五笔造词", MB_OK | MB_ICONINFORMATION);
 }
 
 bool CMetasequoiaIME::_QuickWubiKey(ITfContext *ctx, WPARAM key, LPARAM flags, bool apply, bool preserved)
@@ -863,32 +912,37 @@ bool CMetasequoiaIME::_QuickWubiKey(ITfContext *ctx, WPARAM key, LPARAM flags, b
     if (!GetClassNameW(focus, cls, ARRAYSIZE(cls))) return false;
     if ((!_wcsicmp(cls, L"Edit") || !_wcsnicmp(cls, L"RichEdit", 8)) &&
         (GetWindowLongPtrW(focus, GWL_STYLE) & ES_PASSWORD)) return false;
+    // Test only claims the chord. A host need not grant a TSF lock during preflight.
+    if (!apply || IsAutoRepeat(flags)) return true;
+    if (++_quickWordTicket == 0) ++_quickWordTicket;
+    const UINT ticket = _quickWordTicket;
+    _quickWordFocus = focus;
+    _quickWordGeneration = _deferredKeyFocusGeneration;
+    _quickWordText.clear();
+    _TrackModifierHotkeyArming(key, flags, false);
     std::wstring word;
     const auto native = QuickWordNativeEdit::Read(focus, word);
-    if (native == QuickWordNativeEdit::Result::Empty) return false;
-    if (native == QuickWordNativeEdit::Result::Invalid || native == QuickWordNativeEdit::Result::Unavailable)
+    if (native != QuickWordNativeEdit::Result::NotApplicable)
     {
-        if (apply && !IsAutoRepeat(flags)) PostMessageW(_msgWndHandle, WM_QuickWubiFailure, native == QuickWordNativeEdit::Result::Invalid ? 1 : 2, 0);
-        return false;
+        const auto status = native == QuickWordNativeEdit::Result::Selected ? QuickWordRange::Result::Selected :
+                            native == QuickWordNativeEdit::Result::Empty ? QuickWordRange::Result::Empty :
+                            native == QuickWordNativeEdit::Result::Invalid ? QuickWordRange::Result::Invalid :
+                            QuickWordRange::Result::Unavailable;
+        _PostQuickWubiResult(ticket, status, std::move(word));
+        return true;
     }
-    if (native == QuickWordNativeEdit::Result::NotApplicable)
+    if (ctx && _pThreadMgr && !_IsKeyboardDisabled())
     {
-        if (!ctx || _IsKeyboardDisabled()) return false;
-        auto *session = new (std::nothrow) QuickWordSelection(this, ctx, word);
-        if (!session) return false;
-        HRESULT result = E_FAIL;
-        const auto request = ctx->RequestEditSession(_tfClientId, session, TF_ES_SYNC | TF_ES_READ, &result);
-        session->Release();
-        if (FAILED(request) || result != S_OK || word.empty())
+        auto *session = new (std::nothrow) QuickWordSelection(this, ctx, ticket);
+        if (session)
         {
-            if (apply && !IsAutoRepeat(flags) && (FAILED(request) || FAILED(result)))
-                PostMessageW(_msgWndHandle, WM_QuickWubiFailure, 2, 0);
-            return false;
+            HRESULT hr = E_FAIL;
+            const auto request = ctx->RequestEditSession(_tfClientId, session, TF_ES_ASYNCDONTCARE | TF_ES_READ, &hr);
+            session->Release();
+            if (SUCCEEDED(request) && (hr == S_OK || hr == TF_S_ASYNC)) return true;
         }
     }
-    _TrackModifierHotkeyArming(key, flags, false);
-    if (apply && !IsAutoRepeat(flags) && !_LaunchQuickWubiWord(word))
-        PostMessageW(_msgWndHandle, WM_QuickWubiFailure, 3, 0);
+    _PostQuickWubiResult(ticket, QuickWordRange::Result::Unavailable);
     return true;
 }
 

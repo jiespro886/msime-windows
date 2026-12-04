@@ -19,6 +19,7 @@
 class CLangBarItemButton;
 class CCandidateListUIPresenter;
 class CCompositionProcessorEngine;
+namespace QuickWordRange { enum class Result; }
 
 const DWORD WM_CheckGlobalCompartment = WM_USER;
 const DWORD WM_ConnectNamedpipe = WM_USER + 1;
@@ -59,7 +60,7 @@ const DWORD WM_ApplyCapsLockEdge = WM_USER + 32;
 // Worker CancelComposition: drop the composition without committing, as Esc does.
 const DWORD WM_CancelServerComposition = WM_USER + 33;
 const DWORD WM_AcceptLocalWubiHint = WM_USER + 34;
-const DWORD WM_QuickWubiFailure = WM_USER + 35;
+const DWORD WM_QuickWubiResult = WM_USER + 35;
 constexpr ULONG_PTR SMART_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535050u;
 constexpr ULONG_PTR PAIRED_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535051u;
 // Synthetic input that this tip generates carries a marker meaning "this tip
@@ -940,6 +941,14 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     bool _HabitAllowed(TfEditCookie ec, ITfContext *ctx, bool sentence = false);
     bool _HabitSensitive(TfEditCookie ec, ITfContext *ctx);
     bool _QuickWubiKey(ITfContext *ctx, WPARAM key, LPARAM flags, bool apply, bool preserved = false);
+    class QuickWordSelection;
+    bool _QuickWubiCurrent(UINT ticket) const;
+    void _PostQuickWubiResult(UINT ticket, QuickWordRange::Result result, std::wstring word = {});
+    void _ShowQuickWubiResult(UINT ticket, QuickWordRange::Result result);
+    UINT _quickWordTicket{};
+    HWND _quickWordFocus{};
+    uint64_t _quickWordGeneration{};
+    std::wstring _quickWordText;
     TF_PRESERVEDKEY _quickWubiPreserved{};
     void _SyncQuickWubiPreserved(bool enable);
     bool _LaunchQuickWubiWord(const std::wstring &word);

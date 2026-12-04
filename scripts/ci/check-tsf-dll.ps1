@@ -14,3 +14,9 @@ if (-not (Test-Path $dll)) { throw "The build did not produce $dll" }
 if (-not (Test-Path $pdb)) { throw "The build did not produce $pdb" }
 Write-Host "$dll is $((Get-Item $dll).Length) bytes"
 Write-Host "$pdb is $((Get-Item $pdb).Length) bytes"
+
+# Exercise the host selection contract on both architectures of a test-enabled build.
+if (Select-String -LiteralPath (Join-Path $BuildDir 'CMakeCache.txt') -Pattern '^BUILD_TESTING:BOOL=ON$' -Quiet) {
+    ctest --test-dir $BuildDir -C Release -R '^quick_word_(edit|tsf)$' --no-tests=error --output-on-failure --timeout 30
+    if ($LASTEXITCODE -ne 0) { throw "Quick word selection tests failed" }
+}

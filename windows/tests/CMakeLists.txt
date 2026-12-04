@@ -24,6 +24,13 @@ target_compile_features(test_quick_word_edit PRIVATE cxx_std_17)
 target_link_libraries(test_quick_word_edit PRIVATE user32)
 add_test(NAME quick_word_edit COMMAND test_quick_word_edit)
 
+if(WIN32)
+    add_executable(test_quick_word_tsf quick_word_tsf.cpp)
+    target_compile_features(test_quick_word_tsf PRIVATE cxx_std_17)
+    target_link_libraries(test_quick_word_tsf PRIVATE ole32 uuid user32)
+    add_test(NAME quick_word_tsf COMMAND test_quick_word_tsf)
+endif()
+
 add_executable(test_client_fallback client_fallback.cpp)
 target_include_directories(test_client_fallback PRIVATE ../src)
 target_compile_features(test_client_fallback PRIVATE cxx_std_17)
