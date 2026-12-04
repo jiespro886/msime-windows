@@ -7,7 +7,7 @@
 namespace WubiQuickWord
 {
 inline constexpr wchar_t Payload[] = L"MSIME_QUICK_WUBI_WORD";
-inline bool Launch(const std::wstring &exe, const std::wstring &word)
+inline bool Launch(const std::wstring &exe, const std::wstring &word, bool recent = false)
 {
     if (word.size() > MaxUnits || !Valid(word.data(), static_cast<unsigned>(word.size()))) return false;
     // Pass only the explicitly requested phrase in the child's private environment.
@@ -33,7 +33,7 @@ inline bool Launch(const std::wstring &exe, const std::wstring &word)
     block.push_back(0);
     STARTUPINFOW si{sizeof(si)};
     PROCESS_INFORMATION pi{};
-    std::wstring args = L"\"" + exe + L"\" --quick-wubi-word";
+    std::wstring args = L"\"" + exe + (recent ? L"\" --quick-wubi-recent" : L"\" --quick-wubi-word");
     const auto dir = exe.substr(0, exe.find_last_of(L"\\/"));
     if (!CreateProcessW(exe.c_str(), args.data(), nullptr, nullptr, FALSE, CREATE_UNICODE_ENVIRONMENT,
                         block.data(), dir.c_str(), &si, &pi)) return false;

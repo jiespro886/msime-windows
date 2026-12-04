@@ -18,6 +18,8 @@
 #include "settings/dictionary_manager.h"
 #include "settings/quick_wubi_dialog.h"
 #include "engine/contracts/wubi_quick_word_win.h"
+#include "engine/contracts/wubi_quick_recent.h"
+#include <commctrl.h>
 #include "engine/contracts/wubi_sentence_store_win.h"
 #include "settings/native/native_settings_window.h"
 #include "settings/user_data_backup.h"
@@ -59,6 +61,7 @@
 
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "comctl32.lib")
 
 namespace json = boost::json;
 
@@ -2553,17 +2556,27 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_pa
     }
     return DefWindowProcW(hwnd, message, w_param, l_param);
 }
-INT_PTR CALLBACK QuickWubiDialog(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
+struct QuickDialogState
 {
-    if (message == WM_INITDIALOG)
-    {
-        const auto &preview = *reinterpret_cast<const SettingsDictionary::QuickWubiPreview *>(lparam);
-        SetDlgItemTextW(hwnd, IDC_QW_WORD, string_to_wstring(preview.word).c_str());
+    std::wstring text;
+    size_t start = 0;
+    bool recent = false;
+    bool valid = false;
+    SettingsDictionary::QuickWubiPreview preview;
+};
+
+void RefreshQuickPreview(HWND hwnd, QuickDialogState &state)
+{
+        const auto word = state.text.substr(state.start);
+        std::string error;
+        auto &preview = state.preview;
+        state.valid = SettingsDictionary::PreviewQuickWubiWord(wstring_to_string(word), preview, error);
+        SetDlgItemTextW(hwnd, IDC_QW_WORD, word.c_str());
         SetDlgItemTextW(hwnd, IDC_QW_CODE, string_to_wstring(preview.code).c_str());
         std::wstring status = preview.exists ? L"已在词库中，不会重复加入。" : L"";
         status += preview.collisions.empty() ? L"无重码" :
             L"同编码的其他候选：" + std::to_wstring(preview.collisions.size()) + L" 个";
-        SetDlgItemTextW(hwnd, IDC_QW_STATUS, status.c_str());
+        SetDlgItemTextW(hwnd, IDC_QW_STATUS, state.valid ? status.c_str() : string_to_wstring(error).c_str());
         std::wstring candidates;
         for (const auto &word : preview.collisions)
         {
@@ -2571,15 +2584,57 @@ INT_PTR CALLBACK QuickWubiDialog(HWND hwnd, UINT message, WPARAM wparam, LPARAM 
             candidates += string_to_wstring(word);
         }
         SetDlgItemTextW(hwnd, IDC_QW_CANDIDATES, candidates.c_str());
-        if (preview.collisions.empty()) ShowWindow(GetDlgItem(hwnd, IDC_QW_CANDIDATES), SW_HIDE);
-        if (preview.exists)
+        ShowWindow(GetDlgItem(hwnd, IDC_QW_CANDIDATES), state.valid && !candidates.empty() ? SW_SHOW : SW_HIDE);
+        SetDlgItemTextW(hwnd, IDOK, preview.exists ? L"关闭" : L"确认加入");
+        EnableWindow(GetDlgItem(hwnd, IDOK), state.valid);
+        ShowWindow(GetDlgItem(hwnd, IDCANCEL), (!state.recent && preview.exists) ? SW_HIDE : SW_SHOW);
+        EnableWindow(GetDlgItem(hwnd, IDC_QW_LONGER), state.start != 0);
+        EnableWindow(GetDlgItem(hwnd, IDC_QW_SHORTER), state.start < WubiQuickWord::LastTwo(state.text));
+}
+
+LRESULT CALLBACK QuickLengthKeys(HWND child, UINT msg, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR)
+{
+    if (msg == WM_GETDLGCODE && (w == VK_UP || w == VK_DOWN)) return DLGC_WANTMESSAGE;
+    if (msg == WM_KEYDOWN && (w == VK_UP || w == VK_DOWN))
+    {
+        SendMessageW(GetParent(child), WM_COMMAND, w == VK_UP ? IDC_QW_LONGER : IDC_QW_SHORTER, 0);
+        return 0;
+    }
+    return DefSubclassProc(child, msg, w, l);
+}
+
+INT_PTR CALLBACK QuickWubiDialog(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
+{
+    if (message == WM_INITDIALOG)
+    {
+        auto &state = *reinterpret_cast<QuickDialogState *>(lparam);
+        SetWindowLongPtrW(hwnd, DWLP_USER, lparam);
+        for (int id : {IDC_QW_LONGER, IDC_QW_SHORTER})
+            ShowWindow(GetDlgItem(hwnd,id), state.recent ? SW_SHOW : SW_HIDE);
+        if (state.recent)
         {
-            SetDlgItemTextW(hwnd, IDOK, L"关闭");
-            ShowWindow(GetDlgItem(hwnd, IDCANCEL), SW_HIDE);
+            SetDlgItemTextW(hwnd, IDC_QW_LABEL, L"刚上屏的词");
+            for (int id : {IDC_QW_LONGER, IDC_QW_SHORTER, IDC_QW_CANDIDATES, IDOK, IDCANCEL})
+                SetWindowSubclass(GetDlgItem(hwnd,id), QuickLengthKeys, 1, 0);
         }
+        RefreshQuickPreview(hwnd,state);
         SetForegroundWindow(hwnd);
-        SetFocus(GetDlgItem(hwnd, IDOK));
+        SetFocus(GetDlgItem(hwnd, state.valid ? IDOK : IDCANCEL));
         return FALSE;
+    }
+    auto *state = reinterpret_cast<QuickDialogState *>(GetWindowLongPtrW(hwnd, DWLP_USER));
+    if (state && state->recent && message == WM_COMMAND &&
+        (LOWORD(wparam) == IDC_QW_LONGER || LOWORD(wparam) == IDC_QW_SHORTER))
+    {
+        const size_t next = LOWORD(wparam) == IDC_QW_LONGER ? WubiQuickWord::Previous(state->text,state->start) :
+            (std::min)(WubiQuickWord::Next(state->text,state->start), WubiQuickWord::LastTwo(state->text));
+        if (next != state->start)
+        {
+            state->start = next;
+            RefreshQuickPreview(hwnd,*state);
+            SetFocus(GetDlgItem(hwnd, state->valid ? IDOK : IDCANCEL));
+        }
+        return TRUE;
     }
     if (message == WM_CLOSE || (message == WM_COMMAND && (LOWORD(wparam) == IDCANCEL || LOWORD(wparam) == IDOK)))
     {
@@ -2605,7 +2660,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
     if (const int icon_result = profile_icon::RunElevatedApplyIfRequested(command_line); icon_result >= 0)
         return icon_result;
     const std::wstring arguments = command_line ? command_line : L"";
-    if (arguments == L"--quick-wubi-word")
+    if (arguments == L"--quick-wubi-word" || arguments == L"--quick-wubi-recent")
     {
         wchar_t word[WubiQuickWord::MaxUnits + 1]{};
         DWORD n = GetEnvironmentVariableW(WubiQuickWord::Payload, word, ARRAYSIZE(word));
@@ -2613,22 +2668,19 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
         if (!WubiQuickWord::Valid(word, n)) return 1;
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         HWND source = GetForegroundWindow();
-        SettingsDictionary::QuickWubiPreview preview;
-        std::string error;
-        if (!SettingsDictionary::PreviewQuickWubiWord(wstring_to_string(word), preview, error))
-        {
-            MessageBoxW(source, string_to_wstring(error).c_str(), L"无法预览五笔词条", MB_OK | MB_ICONWARNING);
-            return 1;
-        }
+        QuickDialogState state;
+        state.text.assign(word,n);
+        state.recent = arguments == L"--quick-wubi-recent";
+        if (state.recent) state.start = WubiQuickWord::LastTwo(state.text);
         const auto choice = DialogBoxParamW(instance, MAKEINTRESOURCEW(IDD_QUICK_WUBI), source, QuickWubiDialog,
-                                            reinterpret_cast<LPARAM>(&preview));
+                                            reinterpret_cast<LPARAM>(&state));
         if (choice == -1)
         {
             MessageBoxW(source, L"无法显示确认窗口，未写入词库。", L"加入五笔词库", MB_OK | MB_ICONERROR);
             return 1;
         }
-        if (choice != IDOK || preview.exists) return 0;
-        auto message = string_to_wstring(SettingsDictionary::AddQuickWubiWord(preview));
+        if (choice != IDOK || !state.valid || state.preview.exists) return 0;
+        auto message = string_to_wstring(SettingsDictionary::AddQuickWubiWord(state.preview));
         POINT pt{};
         GetCursorPos(&pt);
         MONITORINFO mi{sizeof(mi)};

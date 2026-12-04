@@ -27,7 +27,7 @@ add_test(NAME quick_word_edit COMMAND test_quick_word_edit)
 if(WIN32)
     add_executable(test_quick_word_tsf quick_word_tsf.cpp)
     target_compile_features(test_quick_word_tsf PRIVATE cxx_std_17)
-    target_link_libraries(test_quick_word_tsf PRIVATE ole32 uuid user32)
+    target_link_libraries(test_quick_word_tsf PRIVATE ole32 oleaut32 uuid user32)
     add_test(NAME quick_word_tsf COMMAND test_quick_word_tsf)
 endif()
 

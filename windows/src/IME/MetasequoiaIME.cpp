@@ -164,11 +164,11 @@ bool RequestServerLaunch()
 } // namespace
 
 #include "../../../engine/contracts/wubi_quick_word_win.h"
-bool CMetasequoiaIME::_LaunchQuickWubiWord(const std::wstring &word)
+bool CMetasequoiaIME::_LaunchQuickWubiWord(const std::wstring &word, bool recent)
 {
     const auto server = ReadServerPath();
     const auto slash = server.find_last_of(L"\\/");
-    return slash != server.npos && WubiQuickWord::Launch(server.substr(0, slash + 1) + L"MetasequoiaImeSettings.exe", word);
+    return slash != server.npos && WubiQuickWord::Launch(server.substr(0, slash + 1) + L"MetasequoiaImeSettings.exe", word, recent);
 }
 
 namespace metasequoia_ime_detail

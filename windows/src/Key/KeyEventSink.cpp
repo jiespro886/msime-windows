@@ -31,6 +31,8 @@
 #include "../../../engine/contracts/wubi_quick_word.h"
 #include "QuickWordNativeEdit.h"
 #include "QuickWordRange.h"
+#include "QuickInputScope.h"
+#include "../../../engine/contracts/wubi_quick_recent.h"
 #include "VimMode.h"
 
 using namespace key_event_sink_detail;
@@ -81,76 +83,7 @@ bool ResolveKeyCaretAnchor(CMetasequoiaIME *textService, ITfContext *context, Tf
     return SUCCEEDED(requestResult) && SUCCEEDED(sessionResult) && resolved;
 }
 
-// GUID_PROP_INPUTSCOPE from InputScope.h, spelled out: the header only declares
-// it, and nothing in this DLL defines INITGUID for it.
-constexpr GUID kGuidPropInputScope = {0x1713dd5a, 0x68e7, 0x4a5b, {0x9a, 0xf6, 0x59, 0x2a, 0x59, 0x5c, 0x77, 0x8d}};
-
-bool IsSensitiveInputScope(InputScope scope)
-{
-    switch (scope)
-    {
-    case IS_PASSWORD:
-    case IS_NUMERIC_PASSWORD:
-    case IS_NUMERIC_PIN:
-    case IS_ALPHANUMERIC_PIN:
-    case IS_ALPHANUMERIC_PIN_SET:
-        return true;
-    default:
-        return false;
-    }
-}
-
-// Reads the input scope the host declared at the selection. Hosts that expose
-// none (most Win32 controls) read as not sensitive.
-bool SelectionHasSensitiveInputScope(_In_ ITfContext *context, TfEditCookie ec, bool failClosed = false)
-{
-    ITfProperty *property = nullptr;
-    if (FAILED(context->GetProperty(kGuidPropInputScope, &property)) || property == nullptr)
-    {
-        return failClosed;
-    }
-    bool sensitive = failClosed;
-    TF_SELECTION selection{};
-    ULONG fetched = 0;
-    if (SUCCEEDED(context->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &fetched)) && fetched == 1 &&
-        selection.range)
-    {
-        VARIANT value;
-        VariantInit(&value);
-        const HRESULT read = property->GetValue(ec, selection.range, &value);
-        if (SUCCEEDED(read) && value.vt == VT_EMPTY) sensitive = false;
-        if (SUCCEEDED(read) && value.vt == VT_UNKNOWN && value.punkVal)
-        {
-            ITfInputScope *inputScope = nullptr;
-            if (SUCCEEDED(
-                    value.punkVal->QueryInterface(__uuidof(ITfInputScope), reinterpret_cast<void **>(&inputScope))) &&
-                inputScope)
-            {
-                InputScope *scopes = nullptr;
-                UINT count = 0;
-                if (SUCCEEDED(inputScope->GetInputScopes(&scopes, &count)) && scopes)
-                {
-                    sensitive = false;
-                    for (UINT i = 0; i < count && !sensitive; ++i)
-                    {
-                        sensitive = IsSensitiveInputScope(scopes[i]) ||
-                            (failClosed && (scopes[i] == IS_PRIVATE || scopes[i] == IS_CURRENCY_AMOUNT ||
-                                            scopes[i] == IS_EMAIL_SMTPEMAILADDRESS || scopes[i] == IS_TELEPHONE_FULLTELEPHONENUMBER));
-                    }
-                    CoTaskMemFree(scopes);
-                }
-                inputScope->Release();
-            }
-        }
-        VariantClear(&value);
-    }
-    if (selection.range)
-    {
-        selection.range->Release();
-    }
-    property->Release();
-    return sensitive;
-}
+using QuickInputScope::SelectionHasSensitiveInputScope;
 
 class CSensitiveFieldEditSession : public CEditSessionBase
 {
@@ -839,7 +772,7 @@ class CMetasequoiaIME::QuickWordSelection final : public CEditSessionBase
         ITfContext *top = nullptr;
         if (_pTextService->_pThreadMgr->GetFocus(&doc) == S_OK && doc)
             doc->GetTop(&top);
-        const bool current = top == _pContext;
+        const bool current = top && _pTextService->_IsSameComObject(top, _pContext);
         if (top) top->Release();
         if (doc) doc->Release();
         QuickWordRange::Result result = QuickWordRange::Result::Unavailable;
@@ -883,9 +816,11 @@ void CMetasequoiaIME::_ShowQuickWubiResult(UINT ticket, QuickWordRange::Result r
     std::wstring word;
     word.swap(_quickWordText);
     if (!_QuickWubiCurrent(ticket)) return;
-    if (result == QuickWordRange::Result::Selected)
+    if (result == QuickWordRange::Result::Recent && (!_quickRecentContext || word != _quickRecent ||
+        GetTickCount64() - _quickRecentTick >= WubiQuickWord::RecentLifetimeMs)) return;
+    if (result == QuickWordRange::Result::Selected || result == QuickWordRange::Result::Recent)
     {
-        if (_LaunchQuickWubiWord(word)) return;
+        if (_LaunchQuickWubiWord(word, result == QuickWordRange::Result::Recent)) return;
         result = QuickWordRange::Result::LaunchFailed;
     }
     const auto text = result == QuickWordRange::Result::Empty ? L"未检测到选中文字。请先选中要加入的词。" :
@@ -920,6 +855,13 @@ bool CMetasequoiaIME::_QuickWubiKey(ITfContext *ctx, WPARAM key, LPARAM flags, b
     _quickWordGeneration = _deferredKeyFocusGeneration;
     _quickWordText.clear();
     _TrackModifierHotkeyArming(key, flags, false);
+    if (_quickRecentContext && ctx && _IsSameComObject(ctx, _quickRecentContext) && focus == _quickRecentFocus &&
+        GetTickCount64() - _quickRecentTick < WubiQuickWord::RecentLifetimeMs &&
+        WubiQuickWord::Valid(_quickRecent.data(), static_cast<unsigned>(_quickRecent.size())))
+    {
+        _PostQuickWubiResult(ticket, QuickWordRange::Result::Recent, _quickRecent);
+        return true;
+    }
     std::wstring word;
     const auto native = QuickWordNativeEdit::Read(focus, word);
     if (native != QuickWordNativeEdit::Result::NotApplicable)
@@ -1052,6 +994,11 @@ void CMetasequoiaIME::_NotePassthroughStatistics(UINT virtualKey, WCHAR wch, boo
 
 STDAPI CMetasequoiaIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *pIsEaten)
 {
+    if (_quickRecentContext &&
+        (wParam == VK_BACK || wParam == VK_DELETE || wParam == VK_ESCAPE || wParam == VK_TAB ||
+         wParam == VK_RETURN || (wParam >= VK_PRIOR && wParam <= VK_DOWN) ||
+         (wParam >= 'A' && wParam <= 'Z' && (GetKeyState(VK_CONTROL) & 0x8000))))
+        _ClearQuickRecent();
     const bool sentenceBoundary = wParam == VK_BACK || wParam == VK_DELETE || wParam == VK_ESCAPE ||
         (wParam >= VK_PRIOR && wParam <= VK_DOWN) || wParam == VK_TAB || wParam == VK_RETURN ||
         (GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_LWIN) & 0x8000);

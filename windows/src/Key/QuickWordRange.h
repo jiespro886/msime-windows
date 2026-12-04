@@ -6,7 +6,7 @@
 
 namespace QuickWordRange
 {
-enum class Result { Selected, Empty, Invalid, Unavailable, LaunchFailed };
+enum class Result { Selected, Empty, Invalid, Unavailable, LaunchFailed, Recent };
 
 // The range is a selection snapshot. Some hosts return only one text run per GetText.
 template<class Range> Result Read(Range *range, TfEditCookie cookie, std::wstring &word)

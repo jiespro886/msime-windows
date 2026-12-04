@@ -5,12 +5,29 @@
 #include <algorithm>
 #include <cstdio>
 #include "../src/Key/QuickWordRange.h"
+#include "../src/Key/QuickInputScope.h"
 
 using Microsoft::WRL::ComPtr;
 using Microsoft::WRL::Make;
 using Microsoft::WRL::RuntimeClass;
 using Microsoft::WRL::RuntimeClassFlags;
 using Microsoft::WRL::ClassicCom;
+
+class Scope final : public RuntimeClass<RuntimeClassFlags<ClassicCom>, ITfInputScope>
+{
+  public:
+    InputScope type = IS_SEARCH;
+    STDMETHODIMP GetInputScopes(InputScope **out, UINT *count) override
+    {
+        *out = static_cast<InputScope *>(CoTaskMemAlloc(sizeof(InputScope)));
+        if (!*out) return E_OUTOFMEMORY;
+        **out = type; *count = 1; return S_OK;
+    }
+    STDMETHODIMP GetPhrase(BSTR **, UINT *) override { return E_NOTIMPL; }
+    STDMETHODIMP GetRegularExpression(BSTR *) override { return E_NOTIMPL; }
+    STDMETHODIMP GetSRGS(BSTR *) override { return E_NOTIMPL; }
+    STDMETHODIMP GetXML(BSTR *) override { return E_NOTIMPL; }
+};
 
 // An isolated TSF editor: no visible window, installed TIP, hotkey injection or clipboard.
 class Store final : public RuntimeClass<RuntimeClassFlags<ClassicCom>, ITextStoreACP>
@@ -20,6 +37,8 @@ class Store final : public RuntimeClass<RuntimeClassFlags<ClassicCom>, ITextStor
     LONG from = 2, to = 6;
     bool delay = false;
     DWORD waiting = 0;
+    ComPtr<Scope> inputScope = Make<Scope>();
+    bool requested = false;
     ComPtr<ITextStoreACPSink> sink;
     STDMETHODIMP AdviseSink(REFIID iid, IUnknown *obj, DWORD) override
     {
@@ -57,9 +76,28 @@ class Store final : public RuntimeClass<RuntimeClassFlags<ClassicCom>, ITextStor
     STDMETHODIMP GetEndACP(LONG *end) override { *end = static_cast<LONG>(text.size()); return S_OK; }
     STDMETHODIMP GetActiveView(TsViewCookie *v) override { *v = 1; return S_OK; }
     STDMETHODIMP GetWnd(TsViewCookie, HWND *h) override { *h = nullptr; return S_OK; }
-    STDMETHODIMP RequestSupportedAttrs(DWORD, ULONG, const TS_ATTRID *) override { return S_OK; }
-    STDMETHODIMP RequestAttrsAtPosition(LONG, ULONG, const TS_ATTRID *, DWORD) override { return S_OK; }
-    STDMETHODIMP RetrieveRequestedAttrs(ULONG, TS_ATTRVAL *, ULONG *n) override { *n = 0; return S_OK; }
+    STDMETHODIMP RequestSupportedAttrs(DWORD, ULONG n, const TS_ATTRID *ids) override
+    {
+        requested = !n;
+        for (ULONG i = 0; i < n; ++i) requested |= ids[i] == QuickInputScope::kGuidPropInputScope;
+        return S_OK;
+    }
+    STDMETHODIMP RequestAttrsAtPosition(LONG, ULONG n, const TS_ATTRID *ids, DWORD flags) override
+    { return RequestSupportedAttrs(flags,n,ids); }
+    STDMETHODIMP RetrieveRequestedAttrs(ULONG cap, TS_ATTRVAL *attrs, ULONG *n) override
+    {
+        *n = requested && cap;
+        if (*n)
+        {
+            attrs[0] = {};
+            attrs[0].idAttr = QuickInputScope::kGuidPropInputScope;
+            attrs[0].varValue.vt = VT_UNKNOWN;
+            attrs[0].varValue.punkVal = inputScope.Get();
+            attrs[0].varValue.punkVal->AddRef();
+        }
+        requested = false;
+        return S_OK;
+    }
 #define UNSUPPORTED(name, args) STDMETHODIMP name args override { return E_NOTIMPL; }
     UNSUPPORTED(QueryInsert, (LONG, LONG, ULONG, LONG *, LONG *))
     UNSUPPORTED(SetSelection, (ULONG, const TS_SELECTION_ACP *))
@@ -90,7 +128,8 @@ class Reader final : public RuntimeClass<RuntimeClassFlags<ClassicCom>, ITfEditS
         ++calls;
         TF_SELECTION selection{};
         ULONG n = 0;
-        if (context->GetSelection(cookie, TF_DEFAULT_SELECTION, 1, &selection, &n) == S_OK && n && selection.range)
+        if (!QuickInputScope::SelectionHasSensitiveInputScope(context.Get(),cookie,true) &&
+            context->GetSelection(cookie, TF_DEFAULT_SELECTION, 1, &selection, &n) == S_OK && n && selection.range)
             result = QuickWordRange::Read(selection.range, cookie, word);
         if (selection.range) selection.range->Release();
         return S_OK;
@@ -148,6 +187,9 @@ int main()
     CHECK(read(false, QuickWordRange::Result::Empty) == 0);
     store->to = store->from + 1;
     CHECK(read(false, QuickWordRange::Result::Invalid) == 0);
+    store->to = 6;
+    store->inputScope->type = IS_PASSWORD;
+    CHECK(read(false, QuickWordRange::Result::Unavailable) == 0);
     CHECK(SUCCEEDED(doc->Pop(TF_POPF_ALL)));
     context.Reset();
     doc.Reset();

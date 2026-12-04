@@ -61,6 +61,7 @@ const DWORD WM_ApplyCapsLockEdge = WM_USER + 32;
 const DWORD WM_CancelServerComposition = WM_USER + 33;
 const DWORD WM_AcceptLocalWubiHint = WM_USER + 34;
 const DWORD WM_QuickWubiResult = WM_USER + 35;
+constexpr UINT_PTR TIMER_QUICK_RECENT = 0x5147;
 constexpr ULONG_PTR SMART_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535050u;
 constexpr ULONG_PTR PAIRED_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535051u;
 // Synthetic input that this tip generates carries a marker meaning "this tip
@@ -951,7 +952,16 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     std::wstring _quickWordText;
     TF_PRESERVEDKEY _quickWubiPreserved{};
     void _SyncQuickWubiPreserved(bool enable);
-    bool _LaunchQuickWubiWord(const std::wstring &word);
+    bool _LaunchQuickWubiWord(const std::wstring &word, bool recent = false);
+    void _RememberQuickCommit(TfEditCookie ec, ITfContext *ctx, const std::wstring &word);
+    void _ClearQuickRecent();
+    void _CheckQuickCaret(TfEditCookie ec, ITfContext *ctx, ITfEditRecord *record);
+    ITfContext *_quickRecentContext{};
+    ITfRange *_quickRecentAnchor{};
+    HWND _quickRecentFocus{};
+    ULONGLONG _quickRecentTick{};
+    bool _quickRecentOwnEdit{};
+    std::wstring _quickRecent;
     HKEY _themeRegKey;
     HANDLE _themeRegEvent;
     std::thread *_pThemeWatcherThread;

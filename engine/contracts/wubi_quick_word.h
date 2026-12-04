@@ -3,9 +3,9 @@
 namespace WubiQuickWord
 {
 constexpr unsigned MaxUnits = 32;
-template <class C> constexpr bool Valid(const C *text, unsigned size)
+template <class C> constexpr bool Valid(const C *text, unsigned size, unsigned minimum = 2)
 {
-    if (!text || size < 2 || size > MaxUnits) return false;
+    if (!text || size < minimum || size > MaxUnits) return false;
     unsigned count = 0;
     for (unsigned i = 0; i < size; ++i, ++count)
     {
@@ -19,6 +19,6 @@ template <class C> constexpr bool Valid(const C *text, unsigned size)
         if (!((c >= 0x3400 && c <= 0x4dbf) || (c >= 0x4e00 && c <= 0x9fff) ||
               (c >= 0xf900 && c <= 0xfaff) || (c >= 0x20000 && c <= 0x3ffff))) return false;
     }
-    return count >= 2;
+    return count >= minimum;
 }
 }

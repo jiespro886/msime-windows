@@ -2,6 +2,7 @@
 #include "MetasequoiaIME.h"
 #include "EditSession.h"
 #include "FanyUtils.h"
+#include "../../../engine/contracts/wubi_quick_recent.h"
 #include "../../../engine/contracts/wubi_habit_store_win.h"
 #include "../../../engine/contracts/wubi_sentence_store_win.h"
 #include <commctrl.h>
@@ -113,7 +114,7 @@ void CMetasequoiaIME::_ResetSentence()
 
 void CMetasequoiaIME::_ResetHabits(bool all)
 {
-    if (all) _ResetSentence();
+    if (all) { _ResetSentence(); _ClearQuickRecent(); }
     _HideHabitPopup();
     if (_habitAnchor) _habitAnchor->Release();
     if (_habitContext) _habitContext->Release();
@@ -147,8 +148,83 @@ bool CMetasequoiaIME::_HabitAllowed(TfEditCookie ec, ITfContext *ctx, bool sente
 
 void CMetasequoiaIME::_HabitCommitted(TfEditCookie ec, ITfContext *ctx, const std::wstring &word, bool offer)
 {
+    _RememberQuickCommit(ec, ctx, word);
     _ObserveWord(ec, ctx, word, offer);
     _SentenceCommitted(ec, ctx, word);
+}
+
+void CMetasequoiaIME::_ClearQuickRecent()
+{
+    if (_msgWndHandle && _quickRecentContext) KillTimer(_msgWndHandle, TIMER_QUICK_RECENT);
+    if (_quickRecentAnchor) _quickRecentAnchor->Release();
+    if (_quickRecentContext) _quickRecentContext->Release();
+    _quickRecentAnchor = nullptr;
+    _quickRecentContext = nullptr;
+    _quickRecentFocus = nullptr;
+    _quickRecentOwnEdit = false;
+    _quickRecent.clear();
+}
+
+void CMetasequoiaIME::_RememberQuickCommit(TfEditCookie ec, ITfContext *ctx, const std::wstring &word)
+{
+    HWND focus = GetFocus();
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    wchar_t cls[96]{};
+    if (!ctx || !_msgWndHandle || !focus || pid != GetCurrentProcessId() ||
+        !GetClassNameW(focus, cls, ARRAYSIZE(cls)) ||
+        ((!_wcsicmp(cls,L"Edit") || !_wcsnicmp(cls,L"RichEdit",8)) &&
+         (GetWindowLongPtrW(focus,GWL_STYLE) & ES_PASSWORD)) ||
+        !FanyUtils::ReadConfiguredSwitchLanguageHotkeys().quick_wubi_chord.key ||
+        word.size() > WubiQuickWord::MaxUnits ||
+        !WubiQuickWord::Valid(word.data(), static_cast<unsigned>(word.size()), 1) || _HabitSensitive(ec, ctx))
+    { _ClearQuickRecent(); return; }
+    // Only compare positions. The history contains our commit payload, never GetText from the host.
+    auto caret = Caret(ctx, ec);
+    if (!caret || FAILED(caret->SetGravity(ec, TF_GRAVITY_BACKWARD, TF_GRAVITY_BACKWARD)))
+    { _ClearQuickRecent(); return; }
+    ComPtr<ITfRange> start;
+    LONG shifted = 0, delta = 1;
+    auto now = GetTickCount64();
+    LONG length = static_cast<LONG>(word.size());
+    bool adjacent = _quickRecentContext && _IsSameComObject(ctx, _quickRecentContext) &&
+        focus == _quickRecentFocus && now - _quickRecentTick < WubiQuickWord::RecentLifetimeMs &&
+        SUCCEEDED(caret->Clone(&start)) && SUCCEEDED(start->ShiftStart(ec, -length, &shifted, nullptr)) &&
+        shifted == -length && SUCCEEDED(start->CompareStart(ec, _quickRecentAnchor, TF_ANCHOR_START, &delta)) && !delta;
+    std::wstring previous;
+    if (adjacent) previous.swap(_quickRecent);
+    _ClearQuickRecent();
+    WubiQuickWord::Append(previous, word);
+    _quickRecent.swap(previous);
+    _quickRecentContext = ctx; ctx->AddRef();
+    _quickRecentAnchor = caret.Detach();
+    _quickRecentFocus = focus;
+    _quickRecentTick = now;
+    _quickRecentOwnEdit = true;
+    if (!SetTimer(_msgWndHandle, TIMER_QUICK_RECENT, WubiQuickWord::RecentLifetimeMs, nullptr)) _ClearQuickRecent();
+}
+
+void CMetasequoiaIME::_CheckQuickCaret(TfEditCookie ec, ITfContext *ctx, ITfEditRecord *record)
+{
+    if (!_quickRecentContext) return;
+    if (!ctx || !_IsSameComObject(ctx, _quickRecentContext) || GetFocus() != _quickRecentFocus ||
+        GetTickCount64() - _quickRecentTick >= WubiQuickWord::RecentLifetimeMs || !record)
+    { _ClearQuickRecent(); return; }
+    bool own = _quickRecentOwnEdit;
+    _quickRecentOwnEdit = false;
+    if (_IsComposing()) return;
+    auto caret = Caret(ctx, ec);
+    LONG delta = 1;
+    if (!caret || FAILED(caret->CompareStart(ec, _quickRecentAnchor, TF_ANCHOR_START, &delta)) || delta)
+    { _ClearQuickRecent(); return; }
+    if (!own)
+    {
+        ComPtr<IEnumTfRanges> edits;
+        ComPtr<ITfRange> edit;
+        ULONG count = 0;
+        if (FAILED(record->GetTextAndPropertyUpdates(TF_GTP_INCL_TEXT, nullptr, 0, &edits)) || !edits ||
+            edits->Next(1, &edit, &count) != S_FALSE) _ClearQuickRecent();
+    }
 }
 
 void CMetasequoiaIME::_ObserveWord(TfEditCookie ec, ITfContext *ctx, const std::wstring &word, bool offer)

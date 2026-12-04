@@ -26,6 +26,7 @@
 #include "../Utils/PerfTimer.h"
 #include "MetasequoiaIMEInternal.h"
 #include "KeyEventSinkInternal.h"
+#include "../../../engine/contracts/wubi_quick_recent.h"
 
 using namespace metasequoia_ime_detail;
 
@@ -412,6 +413,11 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         break;
     }
     case WM_TIMER: {
+        if (wParam == TIMER_QUICK_RECENT)
+        {
+            if (GetTickCount64() - pIME->_quickRecentTick >= WubiQuickWord::RecentLifetimeMs) pIME->_ClearQuickRecent();
+            return 0;
+        }
         if (wParam == TIMER_COMMIT_REPLY_POLL)
         {
             // A committing key could not settle its reply in the last slice, so
