@@ -783,12 +783,13 @@ class CMetasequoiaIME::QuickWordSelection final : public CEditSessionBase
             if (const auto generation=WubiHistory::Number(L"Generation",0))
             {
                 auto *ime=_pTextService;
+                ime->_quickWordHistoryGeneration=generation;
                 if(!WubiHistory::Allowed(FanyUtils::wstring_to_string(FanyUtils::GetCurrentProcessName())))
                     result=QuickWordRange::Result::Paused;
                 else
                 {
                     if(ime->_historyGeneration==generation && ime->_quickRecentContext &&
-                       ime->_IsSameComObject(ime->_quickRecentContext,_pContext) && ime->_quickRecentFocus==GetFocus() &&
+                       ime->_quickRecentFocus==GetFocus() &&
                        GetTickCount64()-ime->_quickRecentTick<WubiQuickWord::RecentLifetimeMs &&
                        WubiQuickWord::Valid(ime->_quickRecent.data(),static_cast<unsigned>(ime->_quickRecent.size())))
                         word=ime->_quickRecent;
@@ -838,7 +839,8 @@ void CMetasequoiaIME::_ShowQuickWubiResult(UINT ticket, QuickWordRange::Result r
         GetTickCount64() - _quickRecentTick >= WubiQuickWord::RecentLifetimeMs)) return;
     if(result==QuickWordRange::Result::History)
     {
-        if(!WubiHistory::Allowed(FanyUtils::wstring_to_string(FanyUtils::GetCurrentProcessName()))) return;
+        if(_quickWordHistoryGeneration!=WubiHistory::Number(L"Generation",0) ||
+           !WubiHistory::Allowed(FanyUtils::wstring_to_string(FanyUtils::GetCurrentProcessName()))) return;
         if(_LaunchQuickWubiWord(word,true)) return;
         result=QuickWordRange::Result::LaunchFailed;
     }

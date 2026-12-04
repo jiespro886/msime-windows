@@ -117,7 +117,8 @@ class CMetasequoiaIME
     int cancels = 0;
     int commits = 0;
     std::wstring observed;
-    void _SentenceCommitted(TfEditCookie, TestContext *, const std::wstring &text)
+    HRESULT endResult=S_OK;
+    void _HabitCommitted(TfEditCookie, TestContext *, const std::wstring &text)
     {
         observed = text;
     }
@@ -144,9 +145,9 @@ class CMetasequoiaIME
         *out = nullptr;
         return FALSE;
     }
-    void _SetInputString(TfEditCookie ec, TestContext *context, TestRange *, CStringRange *text, BOOL)
+    HRESULT _SetInputString(TfEditCookie ec, TestContext *context, TestRange *, CStringRange *text, BOOL)
     {
-        SafeRangeSetText(&context->range, ec, 0, text->Get(), static_cast<LONG>(text->GetLength()));
+        return SafeRangeSetText(&context->range, ec, 0, text->Get(), static_cast<LONG>(text->GetLength()));
     }
     HRESULT _HandleCancel(TfEditCookie, TestContext *context)
     {
@@ -155,8 +156,9 @@ class CMetasequoiaIME
         _pComposition = nullptr;
         return S_OK;
     }
-    HRESULT _HandleCompleteCommitFirst(TfEditCookie, TestContext *)
+    HRESULT _HandleCompleteCommitFirst(TfEditCookie, TestContext *, bool strict=false)
     {
+        if(strict && endResult!=S_OK) return endResult;
         ++commits;
         _pComposition = nullptr;
         return S_OK;
@@ -225,5 +227,10 @@ int main()
     check(service.commits == 1 && !service._voiceCompositionActive && context.range.text == L"final voice" &&
               service.observed == L"final voice",
           "a live voice composition still commits normally");
+    service.observed.clear();
+    service.endResult=E_FAIL;
+    service._HandleUpdateVoiceComposition(0,&context,L"pending");
+    check(service._HandleCommitVoiceComposition(0,&context,L"refused")==E_FAIL && service.observed.empty(),
+          "refused final text is never recorded");
     return failures ? 1 : 0;
 }

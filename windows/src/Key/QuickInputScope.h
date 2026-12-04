@@ -58,6 +58,10 @@ inline bool SelectionHasSensitiveInputScope(_In_ ITfContext *context, TfEditCook
                     {
                         sensitive = IsSensitiveInputScope(scopes[i]) ||
                             (failClosed && (scopes[i] == IS_PRIVATE || scopes[i] == IS_CURRENCY_AMOUNT ||
+                                            scopes[i] == IS_CURRENCY_AMOUNTANDSYMBOL || scopes[i] == IS_CURRENCY_CHINESE ||
+                                            scopes[i] == IS_LOGINNAME || scopes[i] == IS_EMAIL_USERNAME ||
+                                            scopes[i] == IS_EMAILNAME_OR_ADDRESS || scopes[i] == IS_DIGITS ||
+                                            scopes[i] == IS_NUMBER || scopes[i] == IS_NUMBER_FULLWIDTH ||
                                             scopes[i] == IS_EMAIL_SMTPEMAILADDRESS || scopes[i] == IS_TELEPHONE_FULLTELEPHONENUMBER));
                     }
                     CoTaskMemFree(scopes);

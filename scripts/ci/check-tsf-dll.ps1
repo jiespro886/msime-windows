@@ -17,6 +17,6 @@ Write-Host "$pdb is $((Get-Item $pdb).Length) bytes"
 
 # Exercise the host selection contract on both architectures of a test-enabled build.
 if (Select-String -LiteralPath (Join-Path $BuildDir 'CMakeCache.txt') -Pattern '^BUILD_TESTING:BOOL=ON$' -Quiet) {
-    ctest --test-dir $BuildDir -C Release -R '^quick_word_(edit|tsf)$' --no-tests=error --output-on-failure --timeout 30
+    ctest --test-dir $BuildDir -C Release -R '^(quick_word_(edit|tsf)|wubi_habits|voice_composition_ownership)$' --no-tests=error --output-on-failure --timeout 30
     if ($LASTEXITCODE -ne 0) { throw "Quick word selection tests failed" }
 }

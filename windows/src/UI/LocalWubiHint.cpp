@@ -204,7 +204,7 @@ void CMetasequoiaIME::_ClearQuickRecent()
     _historyPrevious.clear();
 }
 
-void CMetasequoiaIME::_RememberQuickCommit(TfEditCookie ec, ITfContext *ctx, const std::wstring &word)
+void CMetasequoiaIME::_RememberQuickCommit(TfEditCookie ec, ITfContext *ctx, const std::wstring &word, bool learn)
 {
     HWND focus = GetFocus();
     DWORD pid = 0;
@@ -222,7 +222,7 @@ void CMetasequoiaIME::_RememberQuickCommit(TfEditCookie ec, ITfContext *ctx, con
         { _ClearQuickRecent(); _ResetSentence(); return; }
         auto stamp=WubiHistory::Now();
         if(!_historySession || generation!=_historyGeneration || focus!=_quickRecentFocus ||
-           !_quickRecentContext || !_IsSameComObject(ctx,_quickRecentContext) ||
+           !_quickRecentContext ||
            GetTickCount64()-_quickRecentTick>=WubiQuickWord::RecentLifetimeMs)
         {
             _ClearQuickRecent();
@@ -233,10 +233,14 @@ void CMetasequoiaIME::_RememberQuickCommit(TfEditCookie ec, ITfContext *ctx, con
             _quickRecentFocus=focus;
         }
         _quickRecentTick=GetTickCount64();
+        if(_quickRecentContext!=ctx)
+        {
+            ctx->AddRef(); _quickRecentContext->Release(); _quickRecentContext=ctx;
+        }
         if(_msgWndHandle) SetTimer(_msgWndHandle,TIMER_QUICK_RECENT,WubiQuickWord::RecentLifetimeMs,nullptr);
         QueueHistory({stamp,_historySession,pid,generation,name,word});
         WubiHistory::AppendRuns(_quickRecent,word,[](const auto &){});
-        if(FanyUtils::ReadConfiguredSwitchLanguageHotkeys().history_habits)
+        if(learn && FanyUtils::ReadConfiguredSwitchLanguageHotkeys().history_habits)
         {
             auto current=Token(word);
             auto previous=Token(_historyPrevious);
@@ -499,6 +503,9 @@ HRESULT CMetasequoiaIME::_AcceptLocalWubiHint(TfEditCookie ec, ITfContext *ctx, 
     CStringRange insert;
     insert.Set(word.c_str(), word.size());
     const HRESULT hr = _AddCharAndFinalize(ec, ctx, &insert, true);
-    _ResetHabits(); // Accepted suggestions are not evidence of independently authored continuations.
+    _ResetHabits(false);
+    _ResetSentence();
+    _historyPrevious.clear();
+    if(hr==S_OK) _RememberQuickCommit(ec,ctx,word,false);
     return hr;
 }

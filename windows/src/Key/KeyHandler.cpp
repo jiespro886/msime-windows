@@ -260,10 +260,11 @@ HRESULT CMetasequoiaIME::_HandleToogleIMEMode(TfEditCookie ec, _In_ ITfContext *
         // Finalize in place; closing first makes CUAS/Win32 EDIT double-insert.
         CStringRange commitStringRange;
         commitStringRange.Set(commitString.c_str(), commitString.length());
-        const HRESULT hr = _AddCharAndFinalize(ec, pContext, &commitStringRange);
+        const HRESULT hr = _AddCharAndFinalize(ec, pContext, &commitStringRange,true);
         if (SUCCEEDED(hr))
         {
-            _HandleComplete(ec, pContext);
+            if(_HandleCompleteCommitFirst(ec,pContext,true)==S_OK && hr==S_OK)
+                _HabitCommitted(ec,pContext,commitString,false);
         }
         else
         {
@@ -289,12 +290,14 @@ HRESULT CMetasequoiaIME::_HandleInsertText(TfEditCookie ec, _In_ ITfContext *pCo
 
     CStringRange insertString;
     insertString.Set(text.c_str(), text.length());
-    HRESULT hr = _AddCharAndFinalize(ec, pContext, &insertString);
-    if (FAILED(hr))
+    HRESULT hr = _AddCharAndFinalize(ec, pContext, &insertString,true);
+    if (hr!=S_OK)
     {
         return hr;
     }
-    return _HandleCompleteCommitFirst(ec, pContext);
+    hr=_HandleCompleteCommitFirst(ec,pContext,true);
+    if(hr==S_OK) _HabitCommitted(ec,pContext,text,false);
+    return hr;
 }
 
 HRESULT CMetasequoiaIME::_HandleCycleInputMode(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &payload)
@@ -329,6 +332,7 @@ HRESULT CMetasequoiaIME::_HandleCycleInputMode(TfEditCookie ec, _In_ ITfContext 
     {
         return result;
     }
+    if(!commitText.empty()) _HabitCommitted(ec,pContext,commitText,false);
     result = _pCompositionProcessorEngine->SetIMEModeForLanguageCycle(
         _GetThreadMgr(), _GetClientId(), destination != FanyImeTrilingualInput::Mode::English);
     if (result != S_OK)

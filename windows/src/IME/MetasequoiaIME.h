@@ -947,13 +947,14 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     void _PostQuickWubiResult(UINT ticket, QuickWordRange::Result result, std::wstring word = {});
     void _ShowQuickWubiResult(UINT ticket, QuickWordRange::Result result);
     UINT _quickWordTicket{};
+    DWORD _quickWordHistoryGeneration{};
     HWND _quickWordFocus{};
     uint64_t _quickWordGeneration{};
     std::wstring _quickWordText;
     TF_PRESERVEDKEY _quickWubiPreserved{};
     void _SyncQuickWubiPreserved(bool enable);
     bool _LaunchQuickWubiWord(const std::wstring &word, bool recent = false);
-    void _RememberQuickCommit(TfEditCookie ec, ITfContext *ctx, const std::wstring &word);
+    void _RememberQuickCommit(TfEditCookie ec, ITfContext *ctx, const std::wstring &word, bool learn=true);
     void _ClearQuickRecent();
     void _CheckQuickCaret(TfEditCookie ec, ITfContext *ctx, ITfEditRecord *record);
     ITfContext *_quickRecentContext{};
