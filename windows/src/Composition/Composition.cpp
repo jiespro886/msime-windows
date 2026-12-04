@@ -1431,7 +1431,7 @@ HRESULT CMetasequoiaIME::_AddComposingAndChar(TfEditCookie ec, _In_ ITfContext *
 
             std::wstring strAddString(pstrAddString->Get(), pstrAddString->GetLength());
 
-            _SetInputString(ec, pContext, pRange, pstrAddString, exist_composing);
+            hr=_SetInputString(ec, pContext, pRange, pstrAddString, exist_composing);
 
             if (pRange)
             {
@@ -1447,7 +1447,7 @@ HRESULT CMetasequoiaIME::_AddComposingAndChar(TfEditCookie ec, _In_ ITfContext *
         pAheadSelection->Release();
     }
 
-    return S_OK;
+    return hr;
 }
 
 //+---------------------------------------------------------------------------
@@ -1531,6 +1531,7 @@ HRESULT CMetasequoiaIME::_CommitMultilineCandidate(TfEditCookie ec, _In_ ITfCont
     if (SUCCEEDED(hr))
     {
         MsimeStats::QueueStatisticsEvent(MsimeStats::ClassifyText(text.c_str(), text.size()));
+        if(hr==S_OK) _RememberQuickCommit(ec,pContext,text);
     }
     return hr;
 }
@@ -1691,24 +1692,26 @@ HRESULT CMetasequoiaIME::_SetInputString(TfEditCookie ec, _In_ ITfContext *pCont
                                          _In_ CStringRange *pstrAddString, BOOL exist_composing)
 {
     ITfRange *pRangeInsert = nullptr;
+    HRESULT written=E_FAIL;
+    bool ownedRange=false;
     if (!exist_composing)
     {
-        _InsertAtSelection(ec, pContext, pstrAddString, &pRangeInsert);
+        auto insertHr=_InsertAtSelection(ec, pContext, pstrAddString, &pRangeInsert);
         if (pRangeInsert == nullptr)
         {
-            return S_OK;
+            return FAILED(insertHr) ? insertHr : S_FALSE;
         }
         else
         {
             // pRange = pRangeInsert;
 
             /* To make TsfPad work, we need to get range manually */
-            _pComposition->GetRange(&pRange);
+            if (_pComposition && SUCCEEDED(_pComposition->GetRange(&pRange))) ownedRange=pRange!=nullptr;
         }
     }
     if (pRange != nullptr)
     {
-        SafeRangeSetText(pRange, ec, 0, pstrAddString->Get(), (LONG)pstrAddString->GetLength());
+        written=SafeRangeSetText(pRange, ec, 0, pstrAddString->Get(), (LONG)pstrAddString->GetLength());
     }
 
     _SetCompositionLanguage(ec, pContext);
@@ -1736,7 +1739,8 @@ HRESULT CMetasequoiaIME::_SetInputString(TfEditCookie ec, _In_ ITfContext *pCont
         pRangeInsert->Release();
     }
 
-    return S_OK;
+    if(ownedRange) pRange->Release();
+    return written;
 }
 
 //+---------------------------------------------------------------------------

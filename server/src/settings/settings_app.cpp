@@ -18,6 +18,7 @@
 #include "settings/dictionary_manager.h"
 #include "settings/quick_wubi_dialog.h"
 #include "engine/contracts/wubi_quick_word_win.h"
+#include "engine/contracts/wubi_commit_history_win.h"
 #include "engine/contracts/wubi_quick_recent.h"
 #include <commctrl.h>
 #include "engine/contracts/wubi_sentence_store_win.h"
@@ -1558,8 +1559,10 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
             else
             {
                 auto msg = enabled ? std::wstring(L"撤销今后发送短句样本的授权？") :
-                    L"允许在空闲时把白名单应用近七天的前句发送到以下接口，用于归类相似表达？"
-                    L"不发送后句、应用名称或音频。服务商可能保留前句。\n\n" +
+                    std::wstring(WubiHistory::Number(L"Generation",0) ?
+                    L"允许在空闲时，从未排除的应用中，每批最多发送16条前句到以下接口？" :
+                    L"允许在空闲时把白名单应用近七天的前句发送到以下接口，用于归类相似表达？") +
+                    L"不发送整份上屏记录、后句、应用名称或音频。服务商可能保留前句。\n\n" +
                     string_to_wstring(ai.endpoint + "\n" + ai.model);
                 if (MessageBoxW(hwnd, msg.c_str(), L"短句模型授权", MB_YESNO | MB_DEFBUTTON2) == IDYES &&
                     (enabled || identity == WubiModelIdentity()) && !SetWubiModelApproval(!enabled))
@@ -1585,10 +1588,12 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
         }
         else if (type == "clearLocalWubiHabits")
         {
-            if (MessageBoxW(hwnd, L"清空所有应用的五笔搭配和短句记录？此操作无法撤销。", L"本地习惯联想",
+            if (MessageBoxW(hwnd, L"清空所有应用的上屏历史、五笔搭配和短句记录？已加入的词库不变。", L"本地习惯联想",
                             MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES)
             {
                 const LONG rc = WubiHabit::Clear();
+                if(WubiHistory::Number(L"Generation",0) && !WubiHistory::Clear())
+                    ShowSettingsFailure(L"上屏记录未清空");
                 if (rc != ERROR_SUCCESS && rc != ERROR_FILE_NOT_FOUND)
                     MessageBoxW(hwnd, L"未能清空搭配记录。", L"本地习惯联想", MB_OK | MB_ICONERROR);
             }
@@ -2558,6 +2563,9 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_pa
 }
 struct QuickDialogState
 {
+    std::vector<std::wstring> choices;
+    bool loaded=false;
+    DWORD generation{};
     std::wstring text;
     size_t start = 0;
     bool recent = false;
@@ -2568,6 +2576,13 @@ struct QuickDialogState
 void RefreshQuickPreview(HWND hwnd, QuickDialogState &state)
 {
         const auto word = state.text.substr(state.start);
+        if(word.empty())
+        {
+            state.valid=false;
+            SetDlgItemTextW(hwnd,IDC_QW_STATUS,L"当前会话还没有可造词的连续汉字。可展开下方的记录选择。");
+            for(int id:{IDOK,IDC_QW_LONGER,IDC_QW_SHORTER}) EnableWindow(GetDlgItem(hwnd,id),FALSE);
+            return;
+        }
         std::string error;
         auto &preview = state.preview;
         state.valid = SettingsDictionary::PreviewQuickWubiWord(wstring_to_string(word), preview, error);
@@ -2609,6 +2624,14 @@ INT_PTR CALLBACK QuickWubiDialog(HWND hwnd, UINT message, WPARAM wparam, LPARAM 
     {
         auto &state = *reinterpret_cast<QuickDialogState *>(lparam);
         SetWindowLongPtrW(hwnd, DWLP_USER, lparam);
+        auto history=GetDlgItem(hwnd,IDC_QW_HISTORY);
+        const bool browse=state.recent && state.generation && WubiHistory::Number(L"Enabled",0)==1;
+        ShowWindow(history,browse ? SW_SHOW : SW_HIDE);
+        if(browse)
+        {
+            SendMessageW(history,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"选择以前的上屏记录…"));
+            SendMessageW(history,CB_SETCURSEL,0,0);
+        }
         for (int id : {IDC_QW_LONGER, IDC_QW_SHORTER})
             ShowWindow(GetDlgItem(hwnd,id), state.recent ? SW_SHOW : SW_HIDE);
         if (state.recent)
@@ -2623,6 +2646,28 @@ INT_PTR CALLBACK QuickWubiDialog(HWND hwnd, UINT message, WPARAM wparam, LPARAM 
         return FALSE;
     }
     auto *state = reinterpret_cast<QuickDialogState *>(GetWindowLongPtrW(hwnd, DWLP_USER));
+    if(state && message==WM_COMMAND && LOWORD(wparam)==IDC_QW_HISTORY)
+    {
+        HWND box=GetDlgItem(hwnd,IDC_QW_HISTORY);
+        if(state->generation!=WubiHistory::Number(L"Generation",0) || !WubiHistory::Number(L"Enabled",0))
+        { EndDialog(hwnd,IDCANCEL); return TRUE; }
+        if(HIWORD(wparam)==CBN_DROPDOWN && !state->loaded)
+        {
+            state->choices=WubiHistory::Choices(); state->loaded=true;
+            for(const auto &s:state->choices) SendMessageW(box,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(s.c_str()));
+            if(state->choices.empty()) SetDlgItemTextW(hwnd,IDC_QW_STATUS,L"没有可用的历史词组。");
+        }
+        if(HIWORD(wparam)==CBN_SELCHANGE)
+        {
+            auto index=SendMessageW(box,CB_GETCURSEL,0,0);
+            if(index>0 && static_cast<size_t>(index)<=state->choices.size())
+            {
+                state->text=state->choices[index-1]; state->start=WubiQuickWord::LastTwo(state->text);
+                RefreshQuickPreview(hwnd,*state);
+            }
+        }
+        return TRUE;
+    }
     if (state && state->recent && message == WM_COMMAND &&
         (LOWORD(wparam) == IDC_QW_LONGER || LOWORD(wparam) == IDC_QW_SHORTER))
     {
@@ -2665,10 +2710,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
         wchar_t word[WubiQuickWord::MaxUnits + 1]{};
         DWORD n = GetEnvironmentVariableW(WubiQuickWord::Payload, word, ARRAYSIZE(word));
         SetEnvironmentVariableW(WubiQuickWord::Payload, nullptr);
-        if (!WubiQuickWord::Valid(word, n)) return 1;
+        const bool recent=arguments==L"--quick-wubi-recent";
+        DWORD generation=recent ? WubiHistory::Number(L"Generation",0) : 0;
+        if(generation && !WubiHistory::Number(L"Enabled",0)) return 1;
+        if (!(recent && generation && !n) && !WubiQuickWord::Valid(word, n)) return 1;
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         HWND source = GetForegroundWindow();
         QuickDialogState state;
+        state.generation=generation;
         state.text.assign(word,n);
         state.recent = arguments == L"--quick-wubi-recent";
         if (state.recent) state.start = WubiQuickWord::LastTwo(state.text);
@@ -2679,7 +2728,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
             MessageBoxW(source, L"无法显示确认窗口，未写入词库。", L"加入五笔词库", MB_OK | MB_ICONERROR);
             return 1;
         }
-        if (choice != IDOK || !state.valid || state.preview.exists) return 0;
+        if (choice != IDOK || !state.valid || state.preview.exists ||
+            (generation && generation!=WubiHistory::Number(L"Generation",0))) return 0;
         auto message = string_to_wstring(SettingsDictionary::AddQuickWubiWord(state.preview));
         POINT pt{};
         GetCursorPos(&pt);

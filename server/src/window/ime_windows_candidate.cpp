@@ -583,8 +583,11 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
             const bool analyze = GetWubiSentences() && GetLastInputInfo(&idle) &&
                                  GetTickCount() - idle.dwTime >= 2 * 60 * 1000;
             const auto apps = GetWubiLearningApps();
+            const bool history=WubiHistory::Number(L"Generation",0)!=0;
+            if(history) WubiHistory::Buckets(true);
             WubiSentence::Visit([&](const wchar_t *app, WubiSentence::Batch &batch) {
-                const bool allowed = analyze && WubiAppPolicy::Check(apps, wstring_to_string(app));
+                const bool allowed = analyze && (history ? WubiHistory::Allowed(wstring_to_string(app)) :
+                    WubiAppPolicy::Check(apps, wstring_to_string(app)));
                 auto now = WubiSentence::Hour();
                 if (WubiSentence::Maintain(batch, now, allowed))
                     RegSetKeyValueW(HKEY_CURRENT_USER, WubiSentence::Path, app, REG_BINARY, &batch, sizeof(batch));

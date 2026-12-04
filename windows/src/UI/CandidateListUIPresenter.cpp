@@ -74,7 +74,9 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
                 return hr;
             }
 
-            if (_HandleCompleteCommitFirst(ec, pContext) == S_OK && hr == S_OK)
+            const auto endHr=_HandleCompleteCommitFirst(ec, pContext,true);
+            if(endHr!=S_OK) return endHr;
+            if (hr == S_OK)
                 _HabitCommitted(ec, pContext, pendingCommitCandidate);
             return hr;
         }
@@ -145,7 +147,9 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
         }
     }
 
-    if (_HandleCompleteCommitFirst(ec, pContext) == S_OK && hr == S_OK && !habitWord.empty())
+    const auto endHr=_HandleCompleteCommitFirst(ec, pContext,true);
+    if(endHr!=S_OK) return endHr;
+    if (hr == S_OK && !habitWord.empty())
         _HabitCommitted(ec, pContext, habitWord);
     return hr;
 }
@@ -190,7 +194,10 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalizeForVKReturn(TfEditCookie ec, _I
         committedLastChar = candidateString.Get()[candidateLen - 1];
     }
 
-    _HandleComplete(ec, pContext);
+    const auto endHr=_HandleCompleteCommitFirst(ec,pContext,true);
+    if(endHr!=S_OK) return endHr;
+    if(hr==S_OK && !commitText.empty())
+        _HabitCommitted(ec,pContext,commitText,false);
 
     // OnTestKeyDown invalidates the shadow for VK_RETURN because Enter usually
     // moves the caret or changes the host document. This Enter was consumed by

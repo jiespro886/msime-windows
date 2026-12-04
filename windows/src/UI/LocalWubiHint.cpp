@@ -5,13 +5,48 @@
 #include "../../../engine/contracts/wubi_quick_recent.h"
 #include "../../../engine/contracts/wubi_habit_store_win.h"
 #include "../../../engine/contracts/wubi_sentence_store_win.h"
+#include "../../../engine/contracts/wubi_commit_history_win.h"
 #include <commctrl.h>
 #include <wrl/client.h>
 #include <algorithm>
 
 using Microsoft::WRL::ComPtr;
+HMODULE PinThisModuleForCallback();
 namespace
 {
+SRWLOCK historyLock = SRWLOCK_INIT;
+WubiHistory::Event *historyQueue[64]{};
+unsigned firstEvent{}, eventCount{};
+bool flushing{};
+void CALLBACK FlushHistory(PTP_CALLBACK_INSTANCE instance, PVOID module)
+{
+    FreeLibraryWhenCallbackReturns(instance, static_cast<HMODULE>(module));
+    for (;;)
+    {
+        AcquireSRWLockExclusive(&historyLock);
+        if (!eventCount) { flushing=false; ReleaseSRWLockExclusive(&historyLock); return; }
+        auto *event=historyQueue[firstEvent];
+        firstEvent=(firstEvent+1)%64; --eventCount;
+        ReleaseSRWLockExclusive(&historyLock);
+        try { WubiHistory::Write(*event); } catch (...) {}
+        delete event;
+    }
+}
+void QueueHistory(WubiHistory::Event e)
+{
+    auto *event=new(std::nothrow) WubiHistory::Event(std::move(e));
+    if(!event) return;
+    AcquireSRWLockExclusive(&historyLock);
+    if(!flushing)
+    {
+        auto module=PinThisModuleForCallback();
+        if(module && TrySubmitThreadpoolCallback(FlushHistory,module,nullptr)) flushing=true;
+        else if(module) FreeLibrary(module);
+    }
+    if(flushing && eventCount<64) { historyQueue[(firstEvent+eventCount++)%64]=event; event=nullptr; }
+    ReleaseSRWLockExclusive(&historyLock);
+    delete event;
+}
 using WubiHabit::Word;
 Word Token(const std::wstring &s)
 {
@@ -129,7 +164,9 @@ void CMetasequoiaIME::_ResetHabits(bool all)
 bool CMetasequoiaIME::_HabitAllowed(TfEditCookie ec, ITfContext *ctx, bool sentence)
 {
     auto config = FanyUtils::ReadConfiguredSwitchLanguageHotkeys();
-    if (!ctx || !_pThreadMgr || !(sentence ? config.local_wubi_sentences : config.local_wubi_habits) ||
+    auto configured=WubiHistory::Number(L"Generation",0)!=0;
+    auto allowed=!configured || WubiHistory::Allowed(FanyUtils::wstring_to_string(FanyUtils::GetCurrentProcessName()));
+    if (!ctx || !_pThreadMgr || !allowed || !(sentence ? (configured ? config.history_sentences : config.local_wubi_sentences) : configured ? config.history_habits : config.local_wubi_habits) ||
         Global::JapaneseInputModeEnabled.load() || _IsUiLessMode() || _IsKeyboardDisabled() ||
         _HabitSensitive(ec, ctx)) return false;
     HWND focus = GetFocus();
@@ -149,7 +186,7 @@ bool CMetasequoiaIME::_HabitAllowed(TfEditCookie ec, ITfContext *ctx, bool sente
 void CMetasequoiaIME::_HabitCommitted(TfEditCookie ec, ITfContext *ctx, const std::wstring &word, bool offer)
 {
     _RememberQuickCommit(ec, ctx, word);
-    _ObserveWord(ec, ctx, word, offer);
+    if (!WubiHistory::Number(L"Generation",0)) _ObserveWord(ec, ctx, word, offer);
     _SentenceCommitted(ec, ctx, word);
 }
 
@@ -163,6 +200,8 @@ void CMetasequoiaIME::_ClearQuickRecent()
     _quickRecentFocus = nullptr;
     _quickRecentOwnEdit = false;
     _quickRecent.clear();
+    _historySession=0;
+    _historyPrevious.clear();
 }
 
 void CMetasequoiaIME::_RememberQuickCommit(TfEditCookie ec, ITfContext *ctx, const std::wstring &word)
@@ -171,6 +210,52 @@ void CMetasequoiaIME::_RememberQuickCommit(TfEditCookie ec, ITfContext *ctx, con
     DWORD pid = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
     wchar_t cls[96]{};
+    const auto generation=WubiHistory::Number(L"Generation",0);
+    if(generation)
+    {
+        const auto app=FanyUtils::GetCurrentProcessName();
+        auto name=FanyUtils::wstring_to_string(app);
+        if(!ctx || !focus || pid!=GetCurrentProcessId() || !GetClassNameW(focus,cls,ARRAYSIZE(cls)) ||
+           ((!_wcsicmp(cls,L"Edit") || !_wcsnicmp(cls,L"RichEdit",8)) && (GetWindowLongPtrW(focus,GWL_STYLE)&ES_PASSWORD)) ||
+           !WubiHistory::Allowed(name) || _IsKeyboardDisabled() || _HabitSensitive(ec,ctx) ||
+           word.empty() || word.size()>8192)
+        { _ClearQuickRecent(); _ResetSentence(); return; }
+        auto stamp=WubiHistory::Now();
+        if(!_historySession || generation!=_historyGeneration || focus!=_quickRecentFocus ||
+           !_quickRecentContext || !_IsSameComObject(ctx,_quickRecentContext) ||
+           GetTickCount64()-_quickRecentTick>=WubiQuickWord::RecentLifetimeMs)
+        {
+            _ClearQuickRecent();
+            _ResetSentence();
+            _historySession=stamp;
+            _historyGeneration=generation;
+            _quickRecentContext=ctx; ctx->AddRef();
+            _quickRecentFocus=focus;
+        }
+        _quickRecentTick=GetTickCount64();
+        if(_msgWndHandle) SetTimer(_msgWndHandle,TIMER_QUICK_RECENT,WubiQuickWord::RecentLifetimeMs,nullptr);
+        QueueHistory({stamp,_historySession,pid,generation,name,word});
+        WubiHistory::AppendRuns(_quickRecent,word,[](const auto &){});
+        if(FanyUtils::ReadConfiguredSwitchLanguageHotkeys().history_habits)
+        {
+            auto current=Token(word);
+            auto previous=Token(_historyPrevious);
+            auto prediction=WubiHabit::Observe(app.c_str(),previous,current,{},current);
+            _historyPrevious=current.letters[0] ? word : std::wstring{};
+            if(prediction.letters[0] && !_IsComposing())
+            {
+                auto caret=Caret(ctx,ec);
+                _ResetHabits(false);
+                if(caret)
+                {
+                    _habitAnchor=caret.Detach(); _habitContext=ctx; ctx->AddRef();
+                    _habitFocus=focus; _habitPrevious=word; _habitNext=Display(prediction);
+                    _ShowHabitPopup(ec,ctx);
+                }
+            }
+        }
+        return;
+    }
     if (!ctx || !_msgWndHandle || !focus || pid != GetCurrentProcessId() ||
         !GetClassNameW(focus, cls, ARRAYSIZE(cls)) ||
         ((!_wcsicmp(cls,L"Edit") || !_wcsnicmp(cls,L"RichEdit",8)) &&
@@ -206,6 +291,7 @@ void CMetasequoiaIME::_RememberQuickCommit(TfEditCookie ec, ITfContext *ctx, con
 
 void CMetasequoiaIME::_CheckQuickCaret(TfEditCookie ec, ITfContext *ctx, ITfEditRecord *record)
 {
+    if (_historySession) return;
     if (!_quickRecentContext) return;
     if (!ctx || !_IsSameComObject(ctx, _quickRecentContext) || GetFocus() != _quickRecentFocus ||
         GetTickCount64() - _quickRecentTick >= WubiQuickWord::RecentLifetimeMs || !record)
@@ -272,6 +358,35 @@ void CMetasequoiaIME::_ObserveWord(TfEditCookie ec, ITfContext *ctx, const std::
 void CMetasequoiaIME::_SentenceCommitted(TfEditCookie ec, ITfContext *ctx, const std::wstring &text)
 {
     using namespace WubiSentence;
+    if(WubiHistory::Number(L"Generation",0))
+    {
+        if(!_historySession || !_HabitAllowed(ec,ctx,true)) { _ResetSentence(); return; }
+        auto app=FanyUtils::GetCurrentProcessName();
+        auto make=[](const std::wstring &s){return Make(s.data(),static_cast<unsigned>(s.size()));};
+        for(auto c:text)
+        {
+            if((!Body(c) && !End(c)) || _sentenceDraft.size()>=Limit) { _ResetSentence(); continue; }
+            _sentenceDraft+=c;
+            if(!End(c)) continue;
+            auto current=make(_sentenceDraft);
+            if(!current.text[0]) { _ResetSentence(); continue; }
+            auto previous=make(_sentenceLast);
+            _sentenceLast.swap(_sentenceDraft); _sentenceDraft.clear();
+            auto next=WubiSentence::Display(Observe(app,previous,current,current));
+            if(!next.empty() && !_IsComposing())
+            {
+                auto caret=Caret(ctx,ec);
+                if(caret)
+                {
+                    _ResetHabits(false);
+                    _habitAnchor=caret.Detach(); _habitContext=ctx; ctx->AddRef();
+                    _habitFocus=GetFocus(); _habitPrevious=_sentenceLast; _habitNext=next;
+                    _sentenceSuggestion=true; _ShowHabitPopup(ec,ctx);
+                }
+            }
+        }
+        return;
+    }
     if (!_HabitAllowed(ec, ctx, true) || _IsComposing() || text.empty() || text.size() > Limit)
     { _ResetSentence(); return; }
     for (auto c : text) if (!Body(c) && !End(c)) { _ResetSentence(); return; }

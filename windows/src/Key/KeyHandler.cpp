@@ -384,7 +384,7 @@ HRESULT CMetasequoiaIME::_HandleCommitCandidateAndContinue(TfEditCookie ec, _In_
         }
         CStringRange commitRange;
         commitRange.Set(commitText.c_str(), commitText.length());
-        const HRESULT result = _AddCharAndFinalize(ec, pContext, &commitRange);
+        const HRESULT result = _AddCharAndFinalize(ec, pContext, &commitRange,true);
         if (result == S_OK) _HabitCommitted(ec, pContext, commitText);
         return result;
     }
@@ -410,7 +410,9 @@ HRESULT CMetasequoiaIME::_HandleCommitCandidateAndContinue(TfEditCookie ec, _In_
         }
     }
 
-    if (_HandleCompleteCommitFirst(ec, pContext) == S_OK && !commitText.empty())
+    const auto endHr=_HandleCompleteCommitFirst(ec, pContext,true);
+    if(endHr!=S_OK) return endHr;
+    if (!commitText.empty())
         _HabitCommitted(ec, pContext, commitText, remainder.empty());
 
     if (remainder.empty() || pCompositionProcessorEngine == nullptr)
@@ -499,13 +501,13 @@ HRESULT CMetasequoiaIME::_HandleCommitVoiceComposition(TfEditCookie ec, _In_ ITf
 
     CStringRange commitString;
     commitString.Set(text.c_str(), text.length());
-    HRESULT hr = _AddCharAndFinalize(ec, pContext, &commitString);
-    if (FAILED(hr))
+    HRESULT hr = _AddCharAndFinalize(ec, pContext, &commitString,true);
+    if (hr != S_OK)
     {
         return hr;
     }
-    hr = _HandleCompleteCommitFirst(ec, pContext);
-    if (hr == S_OK) _SentenceCommitted(ec, pContext, text);
+    hr = _HandleCompleteCommitFirst(ec, pContext,true);
+    if (hr == S_OK) _HabitCommitted(ec, pContext, text);
     return hr;
 }
 
@@ -1698,7 +1700,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
     }
     else
     {
-        hr = _AddCharAndFinalize(ec, pContext, &punctuationString);
+        hr = _AddCharAndFinalize(ec, pContext, &punctuationString,true);
         if (FAILED(hr))
         {
             return hr;
@@ -1707,7 +1709,8 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
 
     if (hasActiveComposition)
     {
-        _HandleCompleteCommitFirst(ec, pContext);
+        const auto endHr=_HandleCompleteCommitFirst(ec, pContext,true);
+        if(endHr!=S_OK) return endHr;
     }
     else
     {
@@ -1730,7 +1733,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
     // revert it. An auto-completed pair does not arm it -- only a symbol that
     // reached the document on its own converts.
     _NoteCommittedChinesePunctuation(punctuationStr, pairedClosing != 0, beforeChar);
-    if (!pairedClosing) _SentenceCommitted(ec, pContext, punctuationCommitText);
+    if (!pairedClosing && hr==S_OK) _HabitCommitted(ec, pContext, punctuationCommitText,false);
 
     return S_OK;
 }

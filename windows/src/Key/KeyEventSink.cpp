@@ -29,6 +29,7 @@
 #include "../../../engine/contracts/dictionary_lookup_keys.h"
 #include "KeyEventSinkInternal.h"
 #include "../../../engine/contracts/wubi_quick_word.h"
+#include "../../../engine/contracts/wubi_commit_history_win.h"
 #include "QuickWordNativeEdit.h"
 #include "QuickWordRange.h"
 #include "QuickInputScope.h"
@@ -779,6 +780,23 @@ class CMetasequoiaIME::QuickWordSelection final : public CEditSessionBase
         std::wstring word;
         if (current && !SelectionHasSensitiveInputScope(_pContext, ec, true))
         {
+            if (const auto generation=WubiHistory::Number(L"Generation",0))
+            {
+                auto *ime=_pTextService;
+                if(!WubiHistory::Allowed(FanyUtils::wstring_to_string(FanyUtils::GetCurrentProcessName())))
+                    result=QuickWordRange::Result::Paused;
+                else
+                {
+                    if(ime->_historyGeneration==generation && ime->_quickRecentContext &&
+                       ime->_IsSameComObject(ime->_quickRecentContext,_pContext) && ime->_quickRecentFocus==GetFocus() &&
+                       GetTickCount64()-ime->_quickRecentTick<WubiQuickWord::RecentLifetimeMs &&
+                       WubiQuickWord::Valid(ime->_quickRecent.data(),static_cast<unsigned>(ime->_quickRecent.size())))
+                        word=ime->_quickRecent;
+                    result=QuickWordRange::Result::History;
+                }
+                ime->_PostQuickWubiResult(ticket_,result,std::move(word));
+                return S_OK;
+            }
             TF_SELECTION selection{};
             ULONG n = 0;
             if (_pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &n) == S_OK &&
@@ -818,12 +836,19 @@ void CMetasequoiaIME::_ShowQuickWubiResult(UINT ticket, QuickWordRange::Result r
     if (!_QuickWubiCurrent(ticket)) return;
     if (result == QuickWordRange::Result::Recent && (!_quickRecentContext || word != _quickRecent ||
         GetTickCount64() - _quickRecentTick >= WubiQuickWord::RecentLifetimeMs)) return;
+    if(result==QuickWordRange::Result::History)
+    {
+        if(!WubiHistory::Allowed(FanyUtils::wstring_to_string(FanyUtils::GetCurrentProcessName()))) return;
+        if(_LaunchQuickWubiWord(word,true)) return;
+        result=QuickWordRange::Result::LaunchFailed;
+    }
     if (result == QuickWordRange::Result::Selected || result == QuickWordRange::Result::Recent)
     {
         if (_LaunchQuickWubiWord(word, result == QuickWordRange::Result::Recent)) return;
         result = QuickWordRange::Result::LaunchFailed;
     }
-    const auto text = result == QuickWordRange::Result::Empty ? L"未检测到选中文字。请先选中要加入的词。" :
+    const auto text = result == QuickWordRange::Result::Paused ? L"本地上屏记录已暂停，或当前应用已被排除。" :
+                      result == QuickWordRange::Result::Empty ? L"未检测到选中文字。请先选中要加入的词。" :
                       result == QuickWordRange::Result::Invalid ? L"请只选中 2 到 32 个汉字，不要带空格或换行。" :
                       result == QuickWordRange::Result::LaunchFailed ? L"无法启动造词助手，词库没有改变。" :
                       L"当前输入框不支持读取选区，或选区受保护。词库没有改变。";
@@ -855,7 +880,8 @@ bool CMetasequoiaIME::_QuickWubiKey(ITfContext *ctx, WPARAM key, LPARAM flags, b
     _quickWordGeneration = _deferredKeyFocusGeneration;
     _quickWordText.clear();
     _TrackModifierHotkeyArming(key, flags, false);
-    if (_quickRecentContext && ctx && _IsSameComObject(ctx, _quickRecentContext) && focus == _quickRecentFocus &&
+    const bool historyMode=WubiHistory::Number(L"Generation",0)!=0;
+    if (!historyMode && _quickRecentContext && ctx && _IsSameComObject(ctx, _quickRecentContext) && focus == _quickRecentFocus &&
         GetTickCount64() - _quickRecentTick < WubiQuickWord::RecentLifetimeMs &&
         WubiQuickWord::Valid(_quickRecent.data(), static_cast<unsigned>(_quickRecent.size())))
     {
@@ -863,7 +889,7 @@ bool CMetasequoiaIME::_QuickWubiKey(ITfContext *ctx, WPARAM key, LPARAM flags, b
         return true;
     }
     std::wstring word;
-    const auto native = QuickWordNativeEdit::Read(focus, word);
+    const auto native = historyMode ? QuickWordNativeEdit::Result::NotApplicable : QuickWordNativeEdit::Read(focus, word);
     if (native != QuickWordNativeEdit::Result::NotApplicable)
     {
         const auto status = native == QuickWordNativeEdit::Result::Selected ? QuickWordRange::Result::Selected :
@@ -994,7 +1020,7 @@ void CMetasequoiaIME::_NotePassthroughStatistics(UINT virtualKey, WCHAR wch, boo
 
 STDAPI CMetasequoiaIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *pIsEaten)
 {
-    if (_quickRecentContext &&
+    if (!_historySession && _quickRecentContext &&
         (wParam == VK_BACK || wParam == VK_DELETE || wParam == VK_ESCAPE || wParam == VK_TAB ||
          wParam == VK_RETURN || (wParam >= VK_PRIOR && wParam <= VK_DOWN) ||
          (wParam >= 'A' && wParam <= 'Z' && (GetKeyState(VK_CONTROL) & 0x8000))))

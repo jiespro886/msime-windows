@@ -3,6 +3,7 @@
 #include "config/ime_config.h"
 #include "config/ai_provider.h"
 #include "engine/contracts/wubi_app_policy.h"
+#include "engine/contracts/wubi_commit_history_win.h"
 #include "engine/contracts/wubi_sentence_store_win.h"
 #include "utils/common_utils.h"
 #include <atomic>

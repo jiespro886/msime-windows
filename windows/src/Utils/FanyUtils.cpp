@@ -519,6 +519,8 @@ SwitchLanguageHotkeys ParseSwitchLanguageHotkeys(const std::filesystem::path &co
     result.input_state = FanyImeInputStateShortcuts::Resolve(values);
     result.dr_dict_lookup_candidate = drDictEnabled && drDictCandidate;
     result.local_wubi_habits = wubi && chinese && localHabits && appAllowed;
+    result.history_habits = chinese && localHabits;
+    result.history_sentences = chinese && result.local_wubi_sentences;
     result.local_wubi_sentences = wubi && chinese && result.local_wubi_sentences && appAllowed;
     if (!chinese || !wubi || !quickEnabled ||
         static_cast<unsigned>(result.input_state.Match(result.quick_wubi_chord.key, result.quick_wubi_chord.modifiers)))
@@ -603,7 +605,7 @@ SwitchLanguageHotkeys ReadConfiguredSwitchLanguageHotkeys()
     catch (...)
     {
         // Keep the last known hotkeys; a read failure must not take the key path down.
-        result.local_wubi_habits = result.local_wubi_sentences = false;
+        result.history_sentences = result.history_habits = result.local_wubi_habits = result.local_wubi_sentences = false;
     }
     ReleaseSRWLockExclusive(&g_hotkeyConfigLock);
     return result;

@@ -3,6 +3,8 @@
 
 #include "cloud/bilibili_translation.h"
 #include "config/ai_provider.h"
+#include "engine/contracts/wubi_commit_history_win.h"
+#include "engine/contracts/wubi_quick_word_win.h"
 
 #include "msimeui/DeviceResources.h"
 #include "msimeui/Fonts.h"
@@ -1677,7 +1679,31 @@ VisualPtr BuildInputPage(PageContext &context)
         settings.menuMinWidth = 110.0f;
         auto scheme = BindDropdown(context, "input.wubi_schema", Options({{"wubi86", L"86 五笔"}}), settings);
         auto key = BuildWubiWordRecorder(context);
-        auto apps = std::make_shared<ApiField>(L"允许学习的应用（分号分隔）", L"notepad.exe; WINWORD.EXE", false, false);
+        auto history=std::make_shared<ToggleSwitch>(WubiHistory::Number(L"Enabled",0)==1);
+        history->SetOnChanged([host](bool on){
+            bool ok=WubiHistory::Change(L"Enabled",on ? 1 : 0);
+            host->ShowToast(ok ? (on ? L"已启用本地上屏记录" : L"已暂停本地上屏记录") : L"未能更改设置",ok);
+        });
+        auto excluded=std::make_shared<ApiField>(L"不记录的应用（分号分隔）",L"例：KeePass.exe",false,false);
+        std::string list;
+        if(WubiHistory::Exclusions(list)) excluded->SetText(Widen(list));
+        excluded->SetOnCommit([host](const std::wstring &s){
+            bool ok=WubiHistory::SetExclusions(Narrow(s)); host->ShowToast(ok ? L"排除名单已保存" : L"请填写以分号分隔的 exe 文件名",ok);
+        });
+        auto retention=std::make_shared<ApiField>(L"上屏历史保留天数",L"1、7 或 30",false,false);
+        retention->SetText(std::to_wstring(WubiHistory::Days()));
+        retention->SetOnCommit([host](const std::wstring &s){
+            bool ok=(s==L"1" || s==L"7" || s==L"30") && WubiHistory::Change(L"Retention",static_cast<DWORD>(std::stoul(s)));
+            if(ok) WubiHistory::Buckets(true);
+            host->ShowToast(ok ? L"保留期限已保存" : L"请输入 1、7 或 30",ok);
+        });
+        auto browse=std::make_shared<GhostButton>(L"从历史造词");
+        browse->SetOnClick([host](){
+            wchar_t path[MAX_PATH]{};
+            if(!WubiHistory::Number(L"Enabled",0) || !GetModuleFileNameW(nullptr,path,MAX_PATH) ||
+               !WubiQuickWord::Launch(path,{},true)) host->ShowToast(L"请启用上屏记录后再试",false);
+        });
+        auto apps = std::make_shared<ApiField>(L"旧版学习白名单（未启用过上屏记录时使用）", L"notepad.exe; WINWORD.EXE", false, false);
         apps->SetOnCommit([model](const std::wstring &text) { model->Update("input.wubi_learning_apps", Narrow(text)); });
         std::weak_ptr<ApiField> weakApps = apps;
         context.OnConfig([model, weakApps]() {
@@ -1706,7 +1732,9 @@ VisualPtr BuildInputPage(PageContext &context)
             page,
             Col({MakeRow(L"五笔方案", L"", scheme),
                  ItemSetting(L"快速五笔造词", L"在候选右键菜单或选区中加入词组", Toggle(context, "input.quick_wubi_enabled"), false, false),
-                 MakeRow(L"选中文本造词", L"仅在选中汉字词组时使用", key),
+                 MakeRow(L"快速造词快捷键", L"从本次上屏的汉字造词，无需选中", key),
+                 MakeRow(L"本地上屏记录", L"记录水杉在各应用提交的文字；跳过敏感输入框，不读取聊天、剪贴板或按键", history),
+                 excluded, retention, MakeRow(L"近期上屏记录",L"仅在本机查看",browse),
                  apps,
                  ItemSetting(L"拼音混输", L"同一串字母同时给五笔码表和全拼，五笔候选在前",
                              Toggle(context, "input.wubi_mixed_pinyin"), true, false),
@@ -1715,7 +1743,7 @@ VisualPtr BuildInputPage(PageContext &context)
                  ItemSetting(L"本地习惯联想", L"按应用学习相邻字词；上屏后点选建议，继续打字则忽略",
                              Toggle(context, "input.wubi_local_habits"), false, false),
                  ItemSetting(L"五笔搭配记录", L"", clearHabits, false, false),
-                 ItemSetting(L"本地短句联想", L"仅学习允许应用中的连续短句，样本保留七天；关闭即暂停",
+                 ItemSetting(L"本地短句联想", L"学习允许范围内的连续短句，样本保留七天；关闭即暂停",
                              Toggle(context, "input.wubi_local_sentences"), false, false),
                  ItemSetting(L"短句记录", L"", review, false, false),
                  ItemSetting(L"模型归类", L"可单独授权或撤销向当前模型发送前句", consent, false, false),

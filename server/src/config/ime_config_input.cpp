@@ -9,6 +9,7 @@
 #include "engine/common/helpcode_utils.h"
 #include "engine/contracts/direct_helpcode.h"
 #include "engine/contracts/wubi_app_policy.h"
+#include "engine/contracts/wubi_commit_history_win.h"
 #include "engine/contracts/wubi_word_shortcut.h"
 #include "engine/contracts/input_state_shortcuts.h"
 #include "engine/contracts/mid_sentence_helpcode.h"
@@ -286,7 +287,10 @@ std::string WubiModelIdentity()
 {
     const auto &cfg = GetConfiguredAiAssistant();
     if (cfg.provider == "jev" || cfg.model.empty() || cfg.endpoint.rfind("https://", 0) != 0) return {};
-    return std::to_string(cfg.endpoint.size()) + ":" + cfg.endpoint + ":" + cfg.model + ":" + cfg.provider;
+    const auto generation=WubiHistory::Number(L"Generation",0);
+    if(generation && !WubiHistory::Number(L"Enabled",0)) return {};
+    return (generation ? "history-v1:" + std::to_string(generation) + ":" : std::string{}) +
+        std::to_string(cfg.endpoint.size()) + ":" + cfg.endpoint + ":" + cfg.model + ":" + cfg.provider;
 }
 bool WubiModelApproved()
 {

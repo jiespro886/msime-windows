@@ -962,6 +962,9 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     ULONGLONG _quickRecentTick{};
     bool _quickRecentOwnEdit{};
     std::wstring _quickRecent;
+    ULONGLONG _historySession{};
+    DWORD _historyGeneration{};
+    std::wstring _historyPrevious;
     HKEY _themeRegKey;
     HANDLE _themeRegEvent;
     std::thread *_pThemeWatcherThread;

@@ -9,7 +9,7 @@ namespace WubiQuickWord
 inline constexpr wchar_t Payload[] = L"MSIME_QUICK_WUBI_WORD";
 inline bool Launch(const std::wstring &exe, const std::wstring &word, bool recent = false)
 {
-    if (word.size() > MaxUnits || !Valid(word.data(), static_cast<unsigned>(word.size()))) return false;
+    if (!(recent && word.empty()) && (word.size() > MaxUnits || !Valid(word.data(), static_cast<unsigned>(word.size())))) return false;
     // Pass only the explicitly requested phrase in the child's private environment.
     // Do not modify the host environment or expose document text in process arguments.
     wchar_t *raw = GetEnvironmentStringsW();
