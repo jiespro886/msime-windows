@@ -66,5 +66,15 @@ int main()
        probe.Check(false,11,2,Action::Accept)!=Action::Accept ||
        probe.Check(true,11,3,Action::Accept)!=Action::Pass) return 21;
     if(probe.Check(true,12,3,Action::Accept)!=Action::Accept) return 22;
+    // Candidate selection on the first down, a held repeat, then a separate tap.
+    if(probe.Check(false,20,4,Decide(true,false,false,false,false))!=Action::Pass ||
+       probe.Check(true,20,5,Decide(true,true,true,false,false))!=Action::Pass ||
+       probe.Check(false,21,5,Decide(true,true,true,true,false))!=Action::IgnoreRepeat ||
+       probe.Check(true,21,5,Decide(true,true,true,true,false))!=Action::IgnoreRepeat) return 23;
+    probe={}; // Physical key release.
+    if(probe.Check(false,22,5,Action::Accept)!=Action::Accept ||
+       probe.Check(true,22,5,Action::Accept)!=Action::Accept) return 24;
+    if(probe.Check(false,23,6,Action::Accept)!=Action::Accept ||
+       probe.Check(true,23,6,Action::Pass)!=Action::Pass) return 25;
     return 0;
 }
