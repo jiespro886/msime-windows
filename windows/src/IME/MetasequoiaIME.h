@@ -6,6 +6,7 @@
 #include "DeferredKeyFailurePolicy.h"
 #include "char_classify.h"
 #include "../../../engine/contracts/wubi_habit_model.h"
+#include "../../../engine/contracts/wubi_hint_space.h"
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -938,7 +939,10 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     ULONGLONG _sentenceTick{};
     std::wstring _sentenceOlder, _sentenceLast, _sentenceDraft;
     void _HabitCommitted(TfEditCookie ec, ITfContext *ctx, const std::wstring &word, bool offer = true);
-    void _RequestLocalWubiHint(UINT_PTR token);
+    HRESULT _RequestLocalWubiHint(UINT_PTR token, bool synchronous=false);
+    bool _HandleHintSpace(ITfContext *ctx, LPARAM flags, bool apply);
+    WubiHintSpace::Probe _hintSpaceProbe{};
+    bool _hintSpaceHeld{};
     bool _HabitAllowed(TfEditCookie ec, ITfContext *ctx, bool sentence = false);
     bool _HabitSensitive(TfEditCookie ec, ITfContext *ctx);
     bool _QuickWubiKey(ITfContext *ctx, WPARAM key, LPARAM flags, bool apply, bool preserved = false);

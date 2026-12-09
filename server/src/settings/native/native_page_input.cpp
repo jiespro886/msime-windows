@@ -1740,7 +1740,7 @@ VisualPtr BuildInputPage(PageContext &context)
                              Toggle(context, "input.wubi_mixed_pinyin"), true, false),
                  ItemSetting(L"候选字词显示五笔全码", L"显示单字和词语的码表编码；z 通配候选显示实际匹配码",
                              Toggle(context, "input.wubi_show_full_code"), false, false),
-                 ItemSetting(L"本地习惯联想", L"按应用学习相邻字词；上屏后点选建议，继续打字则忽略",
+                 ItemSetting(L"本地习惯联想", L"按应用学习相邻字词；出现提示后再按空格接词，继续打字则忽略",
                              Toggle(context, "input.wubi_local_habits"), false, false),
                  ItemSetting(L"五笔搭配记录", L"", clearHabits, false, false),
                  ItemSetting(L"本地短句联想", L"学习允许范围内的连续短句，样本保留七天；关闭即暂停",

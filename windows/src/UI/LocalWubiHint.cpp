@@ -451,13 +451,14 @@ void CMetasequoiaIME::_ShowHabitPopup(TfEditCookie ec, ITfContext *ctx)
     if (FAILED(ctx->GetActiveView(&view)) || !view ||
         FAILED(view->GetTextExt(ec, _habitAnchor, &rect, &clipped)) || clipped) return;
     const UINT dpi = GetDpiForWindow(_habitFocus);
-    const int width = MulDiv(static_cast<int>(_habitNext.size()) * 20 + 24, dpi ? dpi : 96, 96);
+    const auto label = _habitNext + L"  [空格]";
+    const int width = MulDiv(static_cast<int>(_habitNext.size()) * 20 + 78, dpi ? dpi : 96, 96);
     const int height = MulDiv(30, dpi ? dpi : 96, 96);
     MONITORINFO monitor{sizeof(monitor)};
     if (!GetMonitorInfoW(MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST), &monitor)) return;
     const LONG x = (std::max)(monitor.rcWork.left, (std::min)(rect.left, monitor.rcWork.right - width));
     const LONG y = rect.bottom + height <= monitor.rcWork.bottom ? rect.bottom : rect.top - height;
-    _habitPopup = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, L"STATIC", _habitNext.c_str(),
+    _habitPopup = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, L"STATIC", label.c_str(),
                                   WS_POPUP | WS_BORDER | SS_NOTIFY | SS_CENTER | SS_CENTERIMAGE,
                                   x, y, width, height, _habitFocus, nullptr, nullptr, nullptr);
     if (!_habitPopup) return;
@@ -472,14 +473,16 @@ void CMetasequoiaIME::_ShowHabitPopup(TfEditCookie ec, ITfContext *ctx)
     ShowWindow(_habitPopup, SW_SHOWNOACTIVATE);
 }
 
-void CMetasequoiaIME::_RequestLocalWubiHint(UINT_PTR token)
+HRESULT CMetasequoiaIME::_RequestLocalWubiHint(UINT_PTR token, bool synchronous)
 {
-    if (!_habitContext || !_habitPopup || !IsWindowVisible(_habitPopup) || token != _habitGeneration) return;
+    if (!_habitContext || !_habitPopup || !IsWindowVisible(_habitPopup) || token != _habitGeneration) return S_FALSE;
     auto *session = new (std::nothrow) HintSession(this, _habitContext, token);
-    if (!session) return;
+    if (!session) return E_OUTOFMEMORY;
     HRESULT result = E_FAIL;
-    _habitContext->RequestEditSession(_tfClientId, session, TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &result);
+    const auto request = _habitContext->RequestEditSession(_tfClientId, session,
+        (synchronous ? TF_ES_SYNC : TF_ES_ASYNCDONTCARE) | TF_ES_READWRITE, &result);
     session->Release();
+    return request==S_OK ? result : request;
 }
 
 HRESULT CMetasequoiaIME::_AcceptLocalWubiHint(TfEditCookie ec, ITfContext *ctx, UINT_PTR token)

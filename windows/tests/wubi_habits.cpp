@@ -1,6 +1,7 @@
 #include "../../engine/contracts/wubi_habit_model.h"
 #include "../../engine/contracts/wubi_sentence_model.h"
 #include "../../engine/contracts/wubi_quick_word.h"
+#include "../../engine/contracts/wubi_hint_space.h"
 
 int main()
 {
@@ -51,5 +52,19 @@ int main()
     if (Predict(b, a, 325).text[0]) return 18;
     b.events[0].group = b.events[1].group = Id(a);
     if (!Equal(Predict(b, alt, 325), z)) return 19;
+    using namespace WubiHintSpace;
+    static_assert(Decide(true,true,true,false,false)==Action::Accept);
+    static_assert(Decide(true,false,true,false,false)==Action::Pass);
+    static_assert(Decide(false,true,true,false,false)==Action::Pass);
+    static_assert(Decide(true,true,false,false,false)==Action::Pass);
+    static_assert(Decide(true,true,true,true,false)==Action::IgnoreRepeat);
+    static_assert(Decide(true,true,false,true,true)==Action::IgnoreRepeat);
+    Probe probe;
+    if(probe.Check(false,10,1,Action::Pass)!=Action::Pass ||
+       probe.Check(true,10,2,Action::Accept)!=Action::Pass) return 20;
+    if(probe.Check(false,11,2,Action::Accept)!=Action::Accept ||
+       probe.Check(false,11,2,Action::Accept)!=Action::Accept ||
+       probe.Check(true,11,3,Action::Accept)!=Action::Pass) return 21;
+    if(probe.Check(true,12,3,Action::Accept)!=Action::Accept) return 22;
     return 0;
 }

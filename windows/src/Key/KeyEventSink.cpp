@@ -924,7 +924,7 @@ bool CMetasequoiaIME::_HabitSensitive(TfEditCookie ec, ITfContext *ctx)
 STDAPI CMetasequoiaIME::OnSetFocus(BOOL fForeground)
 {
     _SyncQuickWubiPreserved(fForeground != FALSE);
-    if (!fForeground) _ResetHabits();
+    if (!fForeground) { _hintSpaceProbe={}; _hintSpaceHeld=false; _ResetHabits(); }
     // Activation can precede keystroke focus (Notepad TIP reload). TSF need
     // not send another document-focus callback before delivering keys. A
     // background thread waits for WM_ThreadFocus instead.
@@ -1020,8 +1020,40 @@ void CMetasequoiaIME::_NotePassthroughStatistics(UINT virtualKey, WCHAR wch, boo
 // Called by the system to query this service wants a potential keystroke.
 //----------------------------------------------------------------------------
 
+bool CMetasequoiaIME::_HandleHintSpace(ITfContext *ctx, LPARAM flags, bool apply)
+{
+    using namespace WubiHintSpace;
+    const bool repeat=IsAutoRepeat(flags);
+    if (!repeat) _hintSpaceHeld=false;
+    const bool visible=ctx && _habitContext && _habitPopup && IsWindowVisible(_habitPopup) &&
+        _habitFocus==GetFocus() && _IsSameComObject(ctx,_habitContext);
+    Action current=Action::Pass;
+    if (visible || (repeat && _hintSpaceHeld))
+    {
+        const bool plain=!((GetKeyState(VK_CONTROL)|GetKeyState(VK_SHIFT)|GetKeyState(VK_MENU)|
+            GetKeyState(VK_LWIN)|GetKeyState(VK_RWIN)) & 0x8000);
+        const bool idle=_candidateMode==CANDIDATE_NONE && !_IsCompositionActiveForKeyGuard() &&
+            !_HasDeferredKeyBarrier() && !_IsKeyboardDisabled() && _pCompositionProcessorEngine &&
+            _pCompositionProcessorEngine->GetIMEMode(_pThreadMgr,_tfClientId);
+        current=Decide(plain,idle,visible,repeat,_hintSpaceHeld);
+    }
+    const auto action=_hintSpaceProbe.Check(apply,static_cast<DWORD>(GetMessageTime()),_habitGeneration,current);
+    if (action==Action::Pass) return false;
+    if (!apply) return true;
+    if (action==Action::Accept && _RequestLocalWubiHint(_habitGeneration,true)!=S_OK)
+    {
+        _HideHabitPopup();
+        return false;
+    }
+    _hintSpaceHeld=true;
+    return true;
+}
+
 STDAPI CMetasequoiaIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *pIsEaten)
 {
+    if (pContext && pIsEaten && wParam==VK_SPACE &&
+        !IsSelfGeneratedSendInputExtraInfo(static_cast<ULONG_PTR>(GetMessageExtraInfo())) &&
+        _HandleHintSpace(pContext,lParam,false)) { *pIsEaten=TRUE; return S_OK; }
     if (!_historySession && _quickRecentContext &&
         (wParam == VK_BACK || wParam == VK_DELETE || wParam == VK_ESCAPE || wParam == VK_TAB ||
          wParam == VK_RETURN || (wParam >= VK_PRIOR && wParam <= VK_DOWN) ||
@@ -1216,6 +1248,7 @@ STDAPI CMetasequoiaIME::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lP
         *pIsEaten = FALSE;
         return S_OK;
     }
+    if (wParam==VK_SPACE && _HandleHintSpace(pContext,lParam,true)) { *pIsEaten=TRUE; return S_OK; }
     if (_QuickWubiKey(pContext, wParam, lParam, true)) { *pIsEaten = TRUE; return S_OK; }
     const bool matchingTestKeyDownHandled =
         _capsLockTestKeyDownPending && _capsLockTestKeyDownMessageTime == static_cast<DWORD>(GetMessageTime());
@@ -1796,6 +1829,7 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
 
 STDAPI CMetasequoiaIME::OnTestKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *pIsEaten)
 {
+    if (wParam==VK_SPACE) { _hintSpaceProbe={}; _hintSpaceHeld=false; }
     if (pContext == nullptr || pIsEaten == nullptr)
     {
         return E_INVALIDARG;
@@ -1876,6 +1910,7 @@ STDAPI CMetasequoiaIME::OnTestKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM 
 
 STDAPI CMetasequoiaIME::OnKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *pIsEaten)
 {
+    if (wParam==VK_SPACE) { _hintSpaceProbe={}; _hintSpaceHeld=false; }
     if (pContext == nullptr || pIsEaten == nullptr)
     {
         return E_INVALIDARG;
