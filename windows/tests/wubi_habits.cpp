@@ -76,5 +76,11 @@ int main()
        probe.Check(true,22,5,Action::Accept)!=Action::Accept) return 24;
     if(probe.Check(false,23,6,Action::Accept)!=Action::Accept ||
        probe.Check(true,23,6,Action::Pass)!=Action::Pass) return 25;
+    // An ordinary space hold and modified spaces must still reach the host.
+    static_assert(Decide(true,true,false,true,false)==Action::Pass);
+    static_assert(Decide(false,true,true,true,true)==Action::Pass);
+    static_assert(Decide(true,false,true,true,true)==Action::Pass);
+    if(probe.Check(false,24,7,Action::IgnoreRepeat)!=Action::IgnoreRepeat ||
+       probe.Check(true,24,7,Action::Pass)!=Action::Pass) return 26;
     return 0;
 }
